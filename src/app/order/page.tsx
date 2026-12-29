@@ -1,10 +1,16 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-const DESIGNS = ["emerald-arch", "ivory-gold", "midnight-gold", "blush-rose", "coastal"];
+const DESIGNS = [
+  { value: "maroon", label: "Maroon" },
+  { value: "ivory-gold", label: "Ivory Gold" },
+  { value: "blush-rose", label: "Blush Rose" },
+  { value: "midnight", label: "Midnight" },
+  { value: "emerald-arch", label: "Emerald Arch" },
+];
 
 export default function OrderPage() {
-  const [form, setForm] = useState<any>({ design_style: "emerald-arch", amount: "20", people: "100" });
+  const [form, setForm] = useState<any>({ design_style: "maroon", amount: "20", people: "100" });
   const [gps, setGps] = useState<{ lat: number; lng: number } | null>(null);
   const [designUrl, setDesignUrl] = useState("");
   const [msg, setMsg] = useState("");
@@ -15,6 +21,11 @@ export default function OrderPage() {
     const fee = Math.round(subtotal * 0.1 * 100) / 100;
     return { subtotal, fee, total: subtotal + fee };
   }, [form.amount, form.people]);
+
+  useEffect(() => {
+    const d = new URLSearchParams(window.location.search).get("design");
+    if (d && DESIGNS.some((x) => x.value === d)) setForm((f: any) => ({ ...f, design_style: d }));
+  }, []);
 
   const set = (k: string) => (e: any) => setForm({ ...form, [k]: e.target.value });
 
@@ -60,10 +71,10 @@ export default function OrderPage() {
 
   return (
     <main className="wrap">
-      <section className="hero">
+      <section className="page-head">
         <p className="eyebrow">Order</p>
-        <h1>Order for your meher</h1>
-        <p className="muted">Your design. Your names. Your hall.<br />Guests scan in, and get paid secure.</p>
+        <h1>Order for <em>your meher</em></h1>
+        <p className="muted">Your design. Your names. Your hall.<br />Guests are welcomed by name, and get paid secure.</p>
       </section>
       <form className="card" onSubmit={submit}>
         <div className="grid2">
@@ -74,7 +85,7 @@ export default function OrderPage() {
         <input type="datetime-local" value={form.starts_at || ""} onChange={set("starts_at")} />
         <label>Design</label>
         <select value={form.design_style} onChange={set("design_style")}>
-          {DESIGNS.map((d) => <option key={d} value={d}>{d.replace(/-/g, " ")}</option>)}
+          {DESIGNS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
         </select>
         <label>Or bring your own design photo</label>
         <input type="file" accept="image/jpeg,image/png,image/webp"
@@ -90,10 +101,10 @@ export default function OrderPage() {
           <div><label>Amount per person ($)</label><input type="number" min="0" step="0.01" value={form.amount} onChange={set("amount")} /></div>
           <div><label>Number of people</label><input type="number" min="0" value={form.people} onChange={set("people")} /></div>
         </div>
-        <p className="center">
+        <div className="total-box">
           ${totals.subtotal.toLocaleString()} + 10% (${totals.fee.toLocaleString()})<br />
-          <b>Exact total you pay: ${totals.total.toLocaleString()}</b>
-        </p>
+          Exact total you pay<br /><b>${totals.total.toLocaleString()}</b>
+        </div>
         <div className="grid2">
           <div><label>Your name</label><input value={form.contact_name || ""} onChange={set("contact_name")} /></div>
           <div><label>Your phone</label><input value={form.contact_phone || ""} onChange={set("contact_phone")} placeholder="+252 61 000 0000" /></div>

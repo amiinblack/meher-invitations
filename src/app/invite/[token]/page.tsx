@@ -96,17 +96,17 @@ export default function InvitePage({ params }: { params: { token: string } }) {
         ctx.drawImage(img, (W - w) / 2, (designH - h) / 2, w, h);
       } catch { /* fall through to card */ }
     } else {
-      ctx.fillStyle = "#065f46"; ctx.font = "bold 54px Georgia"; ctx.textAlign = "center";
+      ctx.fillStyle = "#0b6b3a"; ctx.font = "bold 54px Georgia"; ctx.textAlign = "center";
       ctx.fillText(`${wedding.groom_name}`, W / 2, 420);
       ctx.fillText("&", W / 2, 500);
       ctx.fillText(`${wedding.bride_name}`, W / 2, 580);
-      ctx.font = "30px Georgia"; ctx.fillStyle = "#5b6b64";
+      ctx.font = "30px Georgia"; ctx.fillStyle = "#5f7268";
       ctx.fillText(new Date(wedding.starts_at).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }), W / 2, 660);
       ctx.fillText(wedding.venue, W / 2, 710);
     }
 
     // Bottom strip
-    ctx.fillStyle = "#04402f"; ctx.fillRect(0, designH, W, stripH);
+    ctx.fillStyle = "#07331d"; ctx.fillRect(0, designH, W, stripH);
     ctx.fillStyle = "#ffffff"; ctx.textAlign = "center";
     ctx.font = "bold 40px Georgia";
     ctx.fillText(dearName, W / 2, designH + 64);
@@ -128,26 +128,26 @@ export default function InvitePage({ params }: { params: { token: string } }) {
 
   return (
     <main className="wrap">
-      <section className="hero">
-        <p className="eyebrow">Meher Invitation</p>
-        <h1>{wedding.groom_name} &amp; {wedding.bride_name}</h1>
+      <section className="page-head">
+        <p className="eyebrow">Meher &amp; Wedding Invitation</p>
+        <h1>{wedding.groom_name} <em>&amp;</em> {wedding.bride_name}</h1>
         <p className="muted">{wedding.message}</p>
       </section>
 
       {/* Design photo + bottom strip */}
-      <div className="card" style={{ padding: 0, overflow: "hidden" }}>
+      <div className="card invite-card">
         {wedding.design_photo_url ? (
           <img className="design-photo" src={wedding.design_photo_url} alt="Invitation design" />
         ) : wedding.couple_photo_url ? (
           <div className="arch"><img src={wedding.couple_photo_url} alt="Couple" /></div>
         ) : (
-          <div className="center" style={{ padding: 30 }}>
+          <div className="invite-fallback">
             <h2>{wedding.groom_name} &amp; {wedding.bride_name}</h2>
             <p className="muted">{new Date(wedding.starts_at).toLocaleString("en-GB")}<br />{wedding.venue}</p>
           </div>
         )}
         <div className="strip">
-          <div style={{ fontSize: "1.25rem", fontWeight: "bold" }}>{dearName}</div>
+          <div className="dear">{dearName}</div>
           <div>{new Date(wedding.starts_at).toLocaleString("en-GB", { day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit" })} · {wedding.venue}</div>
           <div className="qr-row">
             <figure>{doorQr && <img className="qr" src={doorQr} alt="Door pass scan" />}<figcaption>1 · Door pass</figcaption></figure>

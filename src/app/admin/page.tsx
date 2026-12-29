@@ -118,8 +118,8 @@ export default function AdminPage() {
   if (!session) {
     return (
       <main className="wrap center">
-        <section className="hero"><p className="eyebrow">Admin</p><h1>Sign in</h1>
-        <p className="muted">Admins sign in with Google.</p>
+        <section className="page-head"><p className="eyebrow">Admin</p><h1>Admin <em>sign in</em></h1>
+        <p className="muted">Sign in with Google. Only approved admin emails can manage weddings.</p>
         <p><button className="btn" onClick={signIn}>Sign in with Google</button></p></section>
       </main>
     );
@@ -141,8 +141,8 @@ export default function AdminPage() {
 
   return (
     <main className="wrap">
-      <section className="hero"><p className="eyebrow">Admin</p><h1>Weddings</h1>
-      <p className="muted">{session.user?.email}</p></section>
+      <section className="page-head"><p className="eyebrow">Admin</p><h1>Your <em>weddings</em></h1>
+      <p className="muted">{session.user?.email} · each wedding managed separately</p></section>
       {msg && <p className="center">{msg}</p>}
 
       <label>Manage wedding</label>
@@ -295,7 +295,7 @@ export default function AdminPage() {
         <h3>Meher orders</h3>
         {orders.length === 0 && <p className="muted">No orders yet.</p>}
         {orders.map((o: any) => (
-          <div key={o.id} style={{ borderBottom: "1px solid #dce7e1", padding: "10px 0" }}>
+          <div key={o.id} style={{ borderBottom: "1px solid var(--border)", padding: "10px 0" }}>
             <b>{o.groom_name} &amp; {o.bride_name}</b> · {o.hotel} · {o.status}<br />
             <span className="muted">
               ${(o.amount_per_person_cents / 100).toLocaleString()} × {o.number_of_people} people ·
