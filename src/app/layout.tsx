@@ -1,5 +1,6 @@
 import "./globals.css";
 import type { ReactNode } from "react";
+import TopNav from "@/components/TopNav";
 
 export const metadata = {
   title: "Meher Invitations",
@@ -10,11 +11,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <body>
-        <header className="topbar">
-          <span className="brand">MEHER INVITATIONS</span>
-          <a href="/order">Order for your meher</a>
-        </header>
+        <TopNav />
         {children}
+        <footer className="footer">Payment secure. No one leaves until paid. No one leaves with 2 people&apos;s money.</footer>
       </body>
     </html>
   );

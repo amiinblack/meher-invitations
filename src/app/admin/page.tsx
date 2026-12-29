@@ -1,7 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { browserClient } from "@/lib/supabase";
-import BottomNav from "@/components/BottomNav";
 
 export default function AdminPage() {
   const [session, setSession] = useState<any>(null);
@@ -122,7 +121,6 @@ export default function AdminPage() {
         <section className="hero"><p className="eyebrow">Admin</p><h1>Sign in</h1>
         <p className="muted">Admins sign in with Google.</p>
         <p><button className="btn" onClick={signIn}>Sign in with Google</button></p></section>
-        <BottomNav />
       </main>
     );
   }
@@ -217,7 +215,7 @@ export default function AdminPage() {
             </p>
           </section>
 
-          <section className="card">
+          <section className="card" id="door">
             <h3>Door check-in</h3>
             <p className="muted">Scan or type the guest code. Wrong wedding = rejected.</p>
             <input value={doorCode} onChange={(e) => setDoorCode(e.target.value)} placeholder="Guest code" />
@@ -228,7 +226,7 @@ export default function AdminPage() {
             {doorResult && <p>{doorResult}</p>}
           </section>
 
-          <section className="card">
+          <section className="card" id="make-invitations">
             <h3>Make invitations</h3>
             <form onSubmit={makeGuests}>
               <div className="grid2">
@@ -312,7 +310,6 @@ export default function AdminPage() {
           </div>
         ))}
       </section>
-      <BottomNav />
     </main>
   );
 }

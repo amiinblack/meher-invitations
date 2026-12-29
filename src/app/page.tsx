@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import BottomNav from "@/components/BottomNav";
 
 type Wedding = any;
 
@@ -24,6 +23,12 @@ export default function Home() {
         <h1>One invitation. Two scans.<br />A calmer meher day.</h1>
         <p className="muted">Payment secure. No one leaves until paid.<br />No one leaves with 2 people&apos;s money.</p>
         <p><Link className="btn" href="/order">Order for your meher</Link></p>
+      </section>
+
+      <section className="card center" id="get-paid">
+        <h2>Get paid</h2>
+        <p>Payment secure. No one leaves until paid.<br />No one leaves with 2 people&apos;s money.</p>
+        <p className="muted">Open your invitation link and use scan 2 at the wedding. The family holds the money. We pay the guests.</p>
       </section>
 
       <h2 id="weddings">Weddings coming up</h2>
@@ -60,7 +65,6 @@ export default function Home() {
           )}
         </article>
       ))}
-      <BottomNav />
     </main>
   );
 }

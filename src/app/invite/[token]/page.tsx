@@ -1,7 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
-import BottomNav from "@/components/BottomNav";
 
 export default function InvitePage({ params }: { params: { token: string } }) {
   const token = params.token;
@@ -35,8 +34,8 @@ export default function InvitePage({ params }: { params: { token: string } }) {
     QRCode.toDataURL(`${url}#get-paid`, { width: 320, margin: 1 }).then(setPayQr).catch(() => {});
   }, [token]);
 
-  if (error) return <main className="wrap center"><h1>Invitation</h1><p className="error">{error}</p><BottomNav /></main>;
-  if (!data) return <main className="wrap center"><p>Loading…</p><BottomNav /></main>;
+  if (error) return <main className="wrap center"><h1>Invitation</h1><p className="error">{error}</p></main>;
+  if (!data) return <main className="wrap center"><p>Loading…</p></main>;
 
   const { guest, wedding, payout } = data;
   const dearName = guest.claimed && guest.name ? `Dear ${guest.name}` : "Dear your name, you're invited";
@@ -225,7 +224,6 @@ export default function InvitePage({ params }: { params: { token: string } }) {
       </section>
 
       {msg && <p className="center">{msg}</p>}
-      <BottomNav onRoute={() => setShowRoute(true)} />
     </main>
   );
 }

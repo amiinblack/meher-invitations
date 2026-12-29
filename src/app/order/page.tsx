@@ -1,6 +1,5 @@
 "use client";
 import { useMemo, useState } from "react";
-import BottomNav from "@/components/BottomNav";
 
 const DESIGNS = ["emerald-arch", "ivory-gold", "midnight-gold", "blush-rose", "coastal"];
 
@@ -104,7 +103,6 @@ export default function OrderPage() {
         <p className="center"><button className="btn" disabled={busy}>{busy ? "Sending…" : "Send order"}</button></p>
         {msg && <p className="center">{msg}</p>}
       </form>
-      <BottomNav />
     </main>
   );
 }
