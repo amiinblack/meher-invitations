@@ -2,6 +2,20 @@
 import { useCallback, useEffect, useState } from "react";
 import { browserClient } from "@/lib/supabase";
 
+
+const PERMANENT: any[] = [
+  { id: "perm-nafisa-sultan", permanent: true, groom_name: "Sultan", bride_name: "Nafisa", starts_at: "2026-08-14T16:00:00", venue: "Safaari Grand Wedding Hall", location_text: "Maka Al-Mukarama Road, Mogadishu", design_photo_url: "/designs/design-1-nafisa-sultan.webp", design_style: "Maroon", amount_per_person_cents: 2000, number_of_people: 100, guest_limit: 100, edit_lock_at: "2026-08-13T16:00:00", money_hidden: true, payment_open: false, route_explanation: "Safaari Grand Wedding Hall is on Maka Al-Mukarama Road in central Mogadishu." },
+  { id: "perm-hodan-ahmed", permanent: true, groom_name: "Ahmed", bride_name: "Hodan", starts_at: "2026-08-22T16:00:00", venue: "Jazeera Palace Hotel", location_text: "Airport Road, Mogadishu", design_photo_url: "/designs/design-2-hodan-ahmed.webp", design_style: "Ivory Gold", amount_per_person_cents: 2000, number_of_people: 100, guest_limit: 100, edit_lock_at: "2026-08-21T16:00:00", money_hidden: true, payment_open: false, route_explanation: "Jazeera Palace Hotel is on Airport Road, Mogadishu, near Aden Adde International Airport." },
+  { id: "perm-fadumo-yusuf", permanent: true, groom_name: "Yusuf", bride_name: "Fadumo", starts_at: "2026-09-04T16:00:00", venue: "Decale Hotel", location_text: "Airport Road, Mogadishu", design_photo_url: "/designs/design-3-fadumo-yusuf.webp", design_style: "Blush Rose", amount_per_person_cents: 2000, number_of_people: 100, guest_limit: 100, edit_lock_at: "2026-09-03T16:00:00", money_hidden: true, payment_open: false, route_explanation: "Decale Hotel is on Airport Road in Mogadishu." },
+  { id: "perm-amina-khalid", permanent: true, groom_name: "Khalid", bride_name: "Amina", starts_at: "2026-09-12T16:00:00", venue: "SYL Hotel", location_text: "Airport Road, Mogadishu", design_photo_url: "/designs/design-4-amina-khalid.webp", design_style: "Midnight", amount_per_person_cents: 2000, number_of_people: 100, guest_limit: 100, edit_lock_at: "2026-09-11T16:00:00", money_hidden: true, payment_open: false, route_explanation: "SYL Hotel is on Airport Road in Mogadishu." },
+];
+
+function fmtDT(iso: any) {
+  if (!iso) return "Not set";
+  return new Date(iso).toLocaleString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+function money(cents: any) { return `$${((Number(cents) || 0) / 100).toLocaleString()}`; }
+
 export default function AdminPage() {
   const [session, setSession] = useState<any>(null);
   const [weddings, setWeddings] = useState<any[]>([]);
@@ -15,6 +29,11 @@ export default function AdminPage() {
   const [guestForm, setGuestForm] = useState<any>({ count: "1" });
   const [doorCode, setDoorCode] = useState("");
   const [doorResult, setDoorResult] = useState("");
+  const [newInvites, setNewInvites] = useState<any[]>([]);
+  const [weddingsLoaded, setWeddingsLoaded] = useState(false);
+  const [viewed, setViewed] = useState<any>(null);
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [formOpen, setFormOpen] = useState(false);
 
   const authHeaders = useCallback(() => ({
     "Content-Type": "application/json",
@@ -32,8 +51,19 @@ export default function AdminPage() {
     const r = await fetch("/api/weddings");
     const d = await r.json();
     setWeddings(d.weddings || []);
+    setWeddingsLoaded(true);
+    if (session) {
+      const entries = await Promise.all((d.weddings || []).map(async (x: any) => {
+        try {
+          const rr = await fetch(`/api/admin/weddings/${x.id}`, { headers: { Authorization: `Bearer ${session.access_token}` } });
+          const dd = await rr.json();
+          return [x.id, (dd.guests || []).length] as const;
+        } catch { return [x.id, 0] as const; }
+      }));
+      setCounts(Object.fromEntries(entries));
+    }
     if (!selected && d.weddings?.[0]) setSelected(d.weddings[0].id);
-  }, [selected]);
+  }, [selected, session]);
 
   const loadDetail = useCallback(async () => {
     if (!selected || !session) return;
@@ -83,8 +113,11 @@ export default function AdminPage() {
       amount_per_person_cents: Math.round((Number(newWedding.amount) || 0) * 100),
       number_of_people: Number(newWedding.people) || 0,
       guest_limit: Number(newWedding.guest_limit) || 0,
+      design_style: newWedding.design_style || undefined,
+      design_photo_url: newWedding.design_photo_url || undefined,
+      route_explanation: newWedding.route_explanation || undefined,
     });
-    if (d.wedding) { setMsg("Wedding created."); setSelected(d.wedding.id); loadWeddings(); }
+    if (d.wedding) { setMsg("Wedding created — now add invitations below."); setSelected(d.wedding.id); setViewed(d.wedding); setFormOpen(false); loadWeddings(); }
   }
 
   async function upload(bucket: string, file: File, field: string) {
@@ -107,7 +140,11 @@ export default function AdminPage() {
     const d = await api(`/api/admin/weddings/${selected}/guests`, "POST", {
       name: guestForm.name, phone: guestForm.phone, count: Number(guestForm.count) || 1,
     });
-    if (d.guests) { setMsg(`${d.guests.length} invitation(s) made.`); loadDetail(); }
+    if (d.guests) {
+      setMsg(`${d.guests.length} invitation(s) made. Send each one below by WhatsApp or copy the link.`);
+      setNewInvites(d.guests);
+      loadDetail();
+    }
   }
 
   async function door(checkin: boolean) {
@@ -147,6 +184,73 @@ export default function AdminPage() {
   const payoutByGuest: Record<string, any> = {};
   (detail?.payouts || []).forEach((p: any) => { payoutByGuest[p.guest_id] = p; });
 
+  const allGuests: any[] = detail?.guests || [];
+  const paidCount = (detail?.payouts || []).filter((p: any) => p.status === "paid").length;
+  const stats = {
+    made: allGuests.length,
+    claimed: allGuests.filter((g) => g.claimed).length,
+    checkedIn: allGuests.filter((g) => g.checked_in_at).length,
+    paid: paidCount,
+    limit: w?.guest_limit || 0,
+    spotsLeft: w?.guest_limit ? Math.max(0, w.guest_limit - allGuests.length) : null,
+  };
+
+  function inviteLink(g: any) {
+    return `${window.location.origin}/invite/${g.token}`;
+  }
+  function whatsappLink(g: any) {
+    const date = w ? new Date(w.starts_at).toLocaleString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+    const text =
+      `Assalamu alaikum${g.name ? " " + g.name : ""}! You are invited to the meher of ${w?.groom_name} & ${w?.bride_name} on ${date} at ${w?.venue || w?.location_text || ""}. ` +
+      `Your personal invitation is here: ${inviteLink(g)} — open it to see your invitation photo, fill in your details, and keep your door pass safe. We look forward to welcoming you.`;
+    const digits = (g.phone || "").replace(/\D/g, "");
+    return digits
+      ? `https://wa.me/${digits}?text=${encodeURIComponent(text)}`
+      : `https://wa.me/?text=${encodeURIComponent(text)}`;
+  }
+  function copyLink(g: any) {
+    navigator.clipboard?.writeText(inviteLink(g));
+    setMsg(`Invitation link copied${g.name ? " for " + g.name : ""}.`);
+  }
+  async function guestAction(g: any, action: string) {
+    await api(`/api/admin/guests/${g.id}`, "POST", { action });
+    loadDetail();
+  }
+  async function deleteGuest(g: any) {
+    if (!window.confirm(`Delete this invitation${g.name ? " for " + g.name : ""}? The link will stop working.`)) return;
+    const r = await fetch(`/api/admin/guests/${g.id}`, { method: "DELETE", headers: authHeaders() });
+    const d = await r.json().catch(() => ({}));
+    if (d.error) setMsg(d.error); else { setMsg("Invitation deleted."); loadDetail(); }
+  }
+
+  const dbNames = new Set(weddings.map((x) => `${x.groom_name}&${x.bride_name}`.toLowerCase()));
+  const permanentShown = PERMANENT.filter((x) => !dbNames.has(`${x.groom_name}&${x.bride_name}`.toLowerCase()));
+  const allCards = [...weddings, ...permanentShown].sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime());
+
+  function openWedding(x: any) {
+    setViewed(x);
+    if (!x.permanent) { setSelected(x.id); setNewInvites([]); }
+    setTimeout(() => document.getElementById("wedding-details")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  }
+  function prefillFrom(x: any) {
+    setNewWedding({
+      groom_name: x.groom_name, bride_name: x.bride_name,
+      starts_at: String(x.starts_at).slice(0, 16),
+      venue: x.venue || "", location_text: x.location_text || "",
+      design_style: x.design_style || "", design_photo_url: x.design_photo_url || "",
+      route_explanation: x.route_explanation || "",
+      amount: String((x.amount_per_person_cents || 2000) / 100),
+      people: String(x.number_of_people || 100),
+      guest_limit: String(x.guest_limit || ""),
+    });
+    setFormOpen(true);
+    setMsg(`Details for ${x.bride_name} & ${x.groom_name} filled in below — check them, then Create wedding to manage guests.`);
+    setTimeout(() => document.getElementById("new-wedding-form")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  }
+  const viewedDetail = viewed?.permanent ? viewed : (w && viewed && w.id === viewed.id ? w : viewed);
+  const vd = viewedDetail;
+  const vdTotals = vd ? (() => { const sub = (vd.amount_per_person_cents || 0) * (vd.number_of_people || 0); return { sub, fee: Math.round(sub * 0.1), total: sub + Math.round(sub * 0.1) }; })() : null;
+
   return (
     <main className="wrap">
       <section className="page-head"><p className="eyebrow">Admin</p><h1>Your <em>weddings</em></h1>
@@ -154,30 +258,102 @@ export default function AdminPage() {
       <p><button className="btn secondary" onClick={signOut}>Sign out</button></p></section>
       {msg && <p className="center">{msg}</p>}
 
-      <label>Manage wedding</label>
-      <select value={selected} onChange={(e) => setSelected(e.target.value)}>
-        {weddings.map((x) => (
-          <option key={x.id} value={x.id}>
-            {x.groom_name} &amp; {x.bride_name} — {new Date(x.starts_at).toLocaleDateString("en-GB")}
-          </option>
-        ))}
-      </select>
 
-      <details className="card">
+      <section aria-label="All weddings">
+        <h3 style={{textAlign:"center"}}>Weddings — tap one to see its details</h3>
+        <div className="admin-wedding-grid">
+          {allCards.map((x: any) => (
+            <article key={x.id} className={`admin-wedding-card${viewed?.id === x.id ? " selected" : ""}`}
+              onClick={() => openWedding(x)} role="button" tabIndex={0}
+              aria-label={`See details for ${x.bride_name} and ${x.groom_name}`}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openWedding(x); } }}>
+              {(x.design_photo_url || x.couple_photo_url)
+                ? <img src={x.design_photo_url || x.couple_photo_url} alt={`${x.bride_name} and ${x.groom_name}`} />
+                : <img src="/designs/design-1-nafisa-sultan.webp" alt={`${x.bride_name} and ${x.groom_name}`} />}
+              <div className="awc-body">
+                <b>{x.bride_name} &amp; {x.groom_name}</b>
+                <span className="muted">{fmtDT(x.starts_at)}</span>
+                <span className="muted">{x.venue}</span>
+                <span>{x.permanent ? "Tap to see details" : `${counts[x.id] ?? (selected === x.id ? allGuests.length : 0)} invitations`}</span>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      {vd && (
+        <section className="card" id="wedding-details" aria-label="Wedding details">
+          <h3>{vd.bride_name} &amp; {vd.groom_name} — wedding details</h3>
+          {(vd.design_photo_url || vd.couple_photo_url) && (
+            <img className="details-photo" src={vd.design_photo_url || vd.couple_photo_url} alt={`${vd.bride_name} and ${vd.groom_name}`} />
+          )}
+          <table><tbody>
+            <tr><td>Couple</td><td>{vd.bride_name} &amp; {vd.groom_name}</td></tr>
+            <tr><td>Date &amp; time</td><td>{fmtDT(vd.starts_at)}</td></tr>
+            <tr><td>Venue</td><td>{vd.venue || "Not set"}</td></tr>
+            <tr><td>Location</td><td>{vd.location_text || "Not set"}</td></tr>
+            <tr><td>GPS</td><td>{vd.venue_lat != null && vd.venue_lng != null ? `${vd.venue_lat}, ${vd.venue_lng}` : "Not set"}</td></tr>
+            <tr><td>Design</td><td>{vd.design_style || "Photo design"}</td></tr>
+            <tr><td>Amount per person</td><td>{money(vd.amount_per_person_cents)}</td></tr>
+            <tr><td>People</td><td>{vd.number_of_people ?? "Not set"}</td></tr>
+            <tr><td>Subtotal</td><td>{vdTotals ? money(vdTotals.sub) : "—"}</td></tr>
+            <tr><td>Service 10%</td><td>{vdTotals ? money(vdTotals.fee) : "—"}</td></tr>
+            <tr><td><b>Exact total</b></td><td><b>{vdTotals ? money(vdTotals.total) : "—"}</b></td></tr>
+            <tr><td>Guest limit</td><td>{vd.guest_limit ? vd.guest_limit : "No limit"}</td></tr>
+            <tr><td>Edit-lock</td><td>{fmtDT(vd.edit_lock_at)}</td></tr>
+            <tr><td>Get paid money</td><td>{vd.payment_open ? "Open" : "Secure / hidden until you unlock"}</td></tr>
+            <tr><td>Invitations / claimed / checked in / paid</td>
+              <td>{vd.permanent ? "Create this wedding below to start inviting guests" : `${stats.made} / ${stats.claimed} / ${stats.checkedIn} / ${stats.paid}`}</td></tr>
+          </tbody></table>
+          {vd.permanent ? (
+            <p className="center"><button className="btn" onClick={() => prefillFrom(vd)}>Create this wedding to manage guests</button></p>
+          ) : (
+            <p className="muted center">Guest list, Add invitations and WhatsApp sending for this wedding are below.</p>
+          )}
+        </section>
+      )}
+
+      {weddingsLoaded && weddings.length === 0 && (
+        <section className="card center">
+          <h3>No weddings yet — create your first wedding</h3>
+          <p className="muted">
+            The weddings on the homepage are our display designs, always there to show couples what their
+            invitation can look like. Real guest management starts here: create a wedding below, then add
+            invitations, see your guest list, and send each guest their photo invitation on WhatsApp.
+          </p>
+        </section>
+      )}
+
+      {weddings.length > 0 && (
+        <>
+          <label>Manage wedding</label>
+          <select value={selected} onChange={(e) => { setSelected(e.target.value); setNewInvites([]); }}>
+            {weddings.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.groom_name} &amp; {x.bride_name} — {new Date(x.starts_at).toLocaleDateString("en-GB")}
+              </option>
+            ))}
+          </select>
+        </>
+      )}
+
+      <details className="card" id="new-wedding-form" open={formOpen || (weddingsLoaded && weddings.length === 0)} onToggle={(e:any)=>setFormOpen(e.currentTarget.open)}>
         <summary><b>+ New wedding</b></summary>
         <form onSubmit={createWedding}>
           <div className="grid2">
-            <div><label>Groom</label><input required onChange={(e) => setNewWedding({ ...newWedding, groom_name: e.target.value })} /></div>
-            <div><label>Bride</label><input required onChange={(e) => setNewWedding({ ...newWedding, bride_name: e.target.value })} /></div>
+            <div><label>Groom</label><input required value={newWedding.groom_name || ""} onChange={(e) => setNewWedding({ ...newWedding, groom_name: e.target.value })} /></div>
+            <div><label>Bride</label><input required value={newWedding.bride_name || ""} onChange={(e) => setNewWedding({ ...newWedding, bride_name: e.target.value })} /></div>
           </div>
           <label>Date &amp; time</label>
-          <input type="datetime-local" required onChange={(e) => setNewWedding({ ...newWedding, starts_at: e.target.value })} />
-          <label>Venue</label><input onChange={(e) => setNewWedding({ ...newWedding, venue: e.target.value })} />
-          <label>Location text</label><input onChange={(e) => setNewWedding({ ...newWedding, location_text: e.target.value })} />
+          <input type="datetime-local" required value={newWedding.starts_at || ""} onChange={(e) => setNewWedding({ ...newWedding, starts_at: e.target.value })} />
+          <label>Venue</label><input value={newWedding.venue || ""} onChange={(e) => setNewWedding({ ...newWedding, venue: e.target.value })} />
+          <label>Location text</label><input value={newWedding.location_text || ""} onChange={(e) => setNewWedding({ ...newWedding, location_text: e.target.value })} />
           <div className="grid2">
             <div><label>Amount per person ($)</label><input type="number" value={newWedding.amount} onChange={(e) => setNewWedding({ ...newWedding, amount: e.target.value })} /></div>
             <div><label>Number of people</label><input type="number" value={newWedding.people} onChange={(e) => setNewWedding({ ...newWedding, people: e.target.value })} /></div>
           </div>
+          <label>Guest limit (max invitations, blank = no limit)</label>
+          <input type="number" min="0" value={newWedding.guest_limit || ""} onChange={(e) => setNewWedding({ ...newWedding, guest_limit: e.target.value })} />
           <p className="center muted">
             Exact total: ${(((Number(newWedding.amount) || 0) * (Number(newWedding.people) || 0)) * 1.1).toLocaleString()} (incl. 10%)
           </p>
@@ -187,6 +363,55 @@ export default function AdminPage() {
 
       {w && (
         <>
+          <section className="stats-row" aria-label="Wedding numbers">
+            <div className="stat"><b>{stats.made}</b><span>Invitations made</span></div>
+            <div className="stat"><b>{stats.claimed}</b><span>Claimed</span></div>
+            <div className="stat"><b>{stats.checkedIn}</b><span>Checked in</span></div>
+            <div className="stat"><b>{stats.paid}</b><span>Paid</span></div>
+            <div className="stat"><b>{stats.limit || "—"}</b><span>Guest limit</span></div>
+            <div className="stat"><b>{stats.spotsLeft === null ? "Open" : stats.spotsLeft}</b><span>Spots left</span></div>
+          </section>
+
+          <section className="card" id="make-invitations">
+            <h3>Add invitations</h3>
+            <p className="muted">
+              Make a personal invitation for a named guest, or blank invitations to send to anyone.
+              Each one gets its own photo invitation and link, ready to send on WhatsApp.
+            </p>
+            <form onSubmit={makeGuests}>
+              <div className="grid2">
+                <div><label>Guest name (optional)</label>
+                  <input placeholder="Leave blank for token-only invitations"
+                    onChange={(e) => setGuestForm({ ...guestForm, name: e.target.value })} /></div>
+                <div><label>Guest phone (optional, for WhatsApp)</label>
+                  <input placeholder="+252 61 000 0000"
+                    onChange={(e) => setGuestForm({ ...guestForm, phone: e.target.value })} /></div>
+              </div>
+              <label>How many blank invitations</label>
+              <input type="number" min="1" max="200" value={guestForm.count}
+                     onChange={(e) => setGuestForm({ ...guestForm, count: e.target.value })} />
+              <p className="center"><button className="btn">Make invitations</button></p>
+            </form>
+            {newInvites.length > 0 && (
+              <div>
+                <h4>Just made — send them now</h4>
+                {newInvites.map((g: any) => (
+                  <div key={g.id} className="guest-row">
+                    <div>
+                      <b>{g.name || "Blank invitation"}</b> · code {g.code}<br />
+                      <span className="muted break-link">{inviteLink(g)}</span>
+                    </div>
+                    <div className="guest-actions">
+                      <button className="btn btn-ghost btn-small" onClick={() => copyLink(g)}>Copy link</button>
+                      <a className="btn btn-small" href={whatsappLink(g)} target="_blank" rel="noreferrer">WhatsApp</a>
+                      <a className="btn btn-ghost btn-small" href={inviteLink(g)} target="_blank" rel="noreferrer">Open photo</a>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
           <section className="card">
             <h3>{w.groom_name} &amp; {w.bride_name}</h3>
             <p className="muted">{new Date(w.starts_at).toLocaleString("en-GB")} · {w.venue}</p>
@@ -235,22 +460,8 @@ export default function AdminPage() {
             {doorResult && <p>{doorResult}</p>}
           </section>
 
-          <section className="card" id="make-invitations">
-            <h3>Make invitations</h3>
-            <form onSubmit={makeGuests}>
-              <div className="grid2">
-                <div><label>Guest name (blank = token only)</label>
-                  <input onChange={(e) => setGuestForm({ ...guestForm, name: e.target.value })} /></div>
-                <div><label>How many</label>
-                  <input type="number" min="1" max="200" value={guestForm.count}
-                         onChange={(e) => setGuestForm({ ...guestForm, count: e.target.value })} /></div>
-              </div>
-              <p className="center"><button className="btn">Make invitation(s)</button></p>
-            </form>
-          </section>
-
           <section className="card">
-            <h3>Guest list</h3>
+            <h3>Guest list ({allGuests.length})</h3>
             <div className="grid2">
               <input placeholder="Search name, phone, code" value={search} onChange={(e) => setSearch(e.target.value)} />
               <select value={filter} onChange={(e) => setFilter(e.target.value)}>
@@ -258,35 +469,48 @@ export default function AdminPage() {
                 <option value="unclaimed">Blank</option><option value="checked">Checked in</option>
               </select>
             </div>
-            <table><thead><tr><th>Guest</th><th>Code</th><th>Status</th><th>Actions</th></tr></thead>
-            <tbody>
-              {guests.map((g: any) => {
-                const p = payoutByGuest[g.id];
-                const link = `${window.location.origin}/invite/${g.token}`;
-                return (
-                  <tr key={g.id}>
-                    <td>{g.photo_url && <img className="thumb" src={g.photo_url} alt="" />}{" "}
-                        {g.name || <span className="muted">Blank</span>}<br />
-                        <span className="muted">{g.phone}</span></td>
-                    <td>{g.code}</td>
-                    <td>{g.checked_in_at ? "Checked in" : g.claimed ? "Claimed" : "Blank"}
-                        {p ? <><br />{p.status === "paid" ? "Paid" : "Waiting"} ${(p.amount_cents / 100).toLocaleString()}</> : null}</td>
-                    <td>
-                      <button className="btn btn-ghost btn-small"
-                        onClick={() => { navigator.clipboard?.writeText(link); setMsg("Guest link copied."); }}>Share link</button>{" "}
-                      {!g.checked_in_at && g.claimed && (
-                        <button className="btn btn-ghost btn-small"
-                          onClick={async () => { await api(`/api/admin/guests/${g.id}`, "POST", { action: "checkin" }); loadDetail(); }}>Check in</button>
-                      )}{" "}
-                      {p && p.status !== "paid" && (
-                        <button className="btn btn-small"
-                          onClick={async () => { await api(`/api/admin/payouts/${p.id}`, "POST", { paid: true }); loadDetail(); }}>Tick Paid</button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody></table>
+            {allGuests.length === 0 && (
+              <p className="muted center">No invitations yet for this wedding. Add your first invitations above, then send each guest their link on WhatsApp.</p>
+            )}
+            {guests.map((g: any) => {
+              const p = payoutByGuest[g.id];
+              const status = [
+                g.checked_in_at ? "Checked in" : g.claimed ? "Claimed" : "Blank",
+                p ? (p.status === "paid" ? `Paid $${(p.amount_cents / 100).toLocaleString()}` : `Waiting $${(p.amount_cents / 100).toLocaleString()}`) : null,
+                g.details_locked ? "Details locked" : null,
+              ].filter(Boolean).join(" · ");
+              return (
+                <div key={g.id} className="guest-row">
+                  <div>
+                    {g.photo_url && <img className="thumb" src={g.photo_url} alt="" />}{" "}
+                    <b>{g.name || "Blank"}</b>
+                    {g.phone ? <span className="muted"> · {g.phone}</span> : null}
+                    <br /><span className="muted">Code {g.code} · {status}</span>
+                    <br /><span className="muted break-link">{inviteLink(g)}</span>
+                  </div>
+                  <div className="guest-actions">
+                    <button className="btn btn-ghost btn-small" onClick={() => copyLink(g)}>Copy link</button>
+                    <a className="btn btn-small" href={whatsappLink(g)} target="_blank" rel="noreferrer">WhatsApp</a>
+                    <a className="btn btn-ghost btn-small" href={inviteLink(g)} target="_blank" rel="noreferrer">Download photo</a>
+                    {!g.checked_in_at && g.claimed && (
+                      <button className="btn btn-ghost btn-small" onClick={() => guestAction(g, "checkin")}>Check in</button>
+                    )}
+                    {p && p.status !== "paid" && (
+                      <button className="btn btn-small"
+                        onClick={async () => { await api(`/api/admin/payouts/${p.id}`, "POST", { paid: true }); loadDetail(); }}>Mark Paid</button>
+                    )}
+                    {g.details_locked ? (
+                      <button className="btn btn-ghost btn-small" onClick={() => guestAction(g, "unlock")}>Unlock</button>
+                    ) : (
+                      <button className="btn btn-ghost btn-small" onClick={() => guestAction(g, "lock")}>Lock</button>
+                    )}
+                    <button className="btn btn-ghost btn-small"
+                      onClick={async () => { if (window.confirm("Regenerate this invitation? The old link and code will stop working.")) { await guestAction(g, "regenerate"); setMsg("New link and code made — send the guest the new link."); } }}>Regenerate</button>
+                    <button className="btn btn-ghost btn-small" onClick={() => deleteGuest(g)}>Delete</button>
+                  </div>
+                </div>
+              );
+            })}
           </section>
 
           <section className="card">

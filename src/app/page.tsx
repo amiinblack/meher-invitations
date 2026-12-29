@@ -62,6 +62,7 @@ export default function Home() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [routeFor, setRouteFor] = useState<string | null>(null);
+  const [detailFor, setDetailFor] = useState<any>(null);
   const [code, setCode] = useState("");
   const [codeMsg, setCodeMsg] = useState("");
   const [now, setNow] = useState(Date.now());
@@ -220,7 +221,7 @@ export default function Home() {
 
           <div className="wedding-grid">
             {allWeddings.map((w) => (
-              <article className="wedding-card" key={w.id}>
+              <article className="wedding-card clickable" key={w.id} onClick={() => setDetailFor(w)} role="button" tabIndex={0} aria-label={`See wedding details for ${w.bride_name} and ${w.groom_name}`} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetailFor(w); } }}>
                 <div className="wc-art">
                   {w.design_photo_url ? (
                     <img src={w.design_photo_url} alt="Invitation design" />
@@ -236,10 +237,14 @@ export default function Home() {
                     {fmtDate(w.starts_at)} · {Math.max(0, Math.ceil((new Date(w.starts_at).getTime() - now) / 864e5))} days to go
                     <br />{w.venue}{w.location_text ? ` · ${w.location_text}` : ""}
                   </p>
+                  <p className="muted" style={{margin:"0 0 12px",fontSize:".9rem"}}>Tap the card to see wedding details</p>
                   <div className="wc-actions">
+                    <button className="btn btn-small" onClick={(e) => { e.stopPropagation(); setDetailFor(w); }}>
+                      View details
+                    </button>{" "}
                     <button
                       className="btn btn-ghost btn-small"
-                      onClick={() => setRouteFor(routeFor === w.id ? null : w.id)}
+                      onClick={(e) => { e.stopPropagation(); setRouteFor(routeFor === w.id ? null : w.id); }}
                       aria-expanded={routeFor === w.id}
                     >
                       <Icon name="pin" size={16} /> How to get there
@@ -268,6 +273,50 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+
+      {detailFor && (
+        <div className="modal-overlay" onClick={() => setDetailFor(null)} role="dialog" aria-modal="true" aria-label="Wedding details">
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <button className="modal-close" onClick={() => setDetailFor(null)} aria-label="Close wedding details">×</button>
+            {(detailFor.design_photo_url || detailFor.couple_photo_url) && (
+              <img className="modal-photo" src={detailFor.design_photo_url || detailFor.couple_photo_url} alt={`${detailFor.bride_name} and ${detailFor.groom_name}`} />
+            )}
+            <div className="modal-body">
+              <p className="eyebrow">Meher &amp; Wedding</p>
+              <h3>{detailFor.bride_name} &amp; {detailFor.groom_name}</h3>
+              <p><b>Date &amp; time:</b> {fmtDate(detailFor.starts_at)}</p>
+              <p><b>Countdown:</b> {Math.max(0, Math.floor((new Date(detailFor.starts_at).getTime() - now) / 864e5))} days, {Math.max(0, Math.floor((new Date(detailFor.starts_at).getTime() - now) / 36e5) % 24)} hours to go</p>
+              <p><b>Venue:</b> {detailFor.venue}</p>
+              {detailFor.location_text && <p><b>Location:</b> {detailFor.location_text}</p>}
+              {detailFor.message && <p className="muted">{detailFor.message}</p>}
+              <h4>How to get there</h4>
+              {detailFor.route_explanation ? (
+                <p className="muted">{detailFor.route_explanation}</p>
+              ) : (
+                <ol>
+                  <li>Head to {detailFor.venue}{detailFor.location_text ? `, ${detailFor.location_text}` : ""}.</li>
+                  <li>Arrive a little early and keep your invitation link open on your phone.</li>
+                  <li>At the entrance, show scan 1 · Door and be welcomed in by name.</li>
+                </ol>
+              )}
+              <p className="muted">Payment secure — no one leaves until paid, and no one leaves with 2 people&apos;s money.</p>
+              <div className="modal-switch" aria-label="Switch wedding">
+                {allWeddings.map((x) => (
+                  <button key={x.id} className={x.id === detailFor.id ? "btn btn-small" : "btn btn-ghost btn-small"}
+                    onClick={() => setDetailFor(x)}>
+                    {x.bride_name} &amp; {x.groom_name}
+                  </button>
+                ))}
+              </div>
+              <p style={{display:"flex",gap:10,flexWrap:"wrap"}}>
+                <a className="btn" target="_blank" rel="noreferrer" href={mapsHref(detailFor)}>Open in Google Maps</a>
+                <button className="btn btn-ghost" onClick={() => setDetailFor(null)}>Back to weddings list</button>
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ================= TWO SCANS ================= */}
       <section className="section section-pale" id="how-it-works">
