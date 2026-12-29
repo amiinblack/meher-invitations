@@ -60,6 +60,14 @@ export default function AdminPage() {
     });
   }
 
+  async function signOut() {
+    const supabase = browserClient();
+    await supabase.auth.signOut();
+    setSession(null);
+    setWeddings([]); setOrders([]); setDetail(null); setSelected("");
+    window.location.href = "/";
+  }
+
   async function api(url: string, method: string, body?: any) {
     const r = await fetch(url, { method, headers: authHeaders(), body: body ? JSON.stringify(body) : undefined });
     const d = await r.json().catch(() => ({}));
@@ -142,7 +150,8 @@ export default function AdminPage() {
   return (
     <main className="wrap">
       <section className="page-head"><p className="eyebrow">Admin</p><h1>Your <em>weddings</em></h1>
-      <p className="muted">{session.user?.email} · each wedding managed separately</p></section>
+      <p className="muted">{session.user?.email} · each wedding managed separately</p>
+      <p><button className="btn secondary" onClick={signOut}>Sign out</button></p></section>
       {msg && <p className="center">{msg}</p>}
 
       <label>Manage wedding</label>
