@@ -6,12 +6,12 @@ import { ArchArtwork, QrArt, Icon, type ArtVariant } from "@/components/Artwork"
 
 type Wedding = any;
 
-const SAMPLE = {
-  groom_name: "Axmed",
-  bride_name: "Faadumo",
-  dateText: "Friday · 13 August 2027 · 4:00 PM",
-  venue: "Safaari Grand Wedding Hall, Mogadishu",
-};
+const PERMANENT: Wedding[] = [
+  { id: "nafisa-sultan", groom_name: "Sultan", bride_name: "Nafisa", starts_at: "2026-08-14T16:00:00", venue: "Safaari Grand Wedding Hall", location_text: "Maka Al-Mukarama Road, Mogadishu", design_photo_url: "/designs/design-1-nafisa-sultan.webp", route_explanation: "Safaari Grand Wedding Hall is on Maka Al-Mukarama Road in central Mogadishu. Arrive a little early, keep your invitation link open, and show scan 1 at the entrance to be welcomed in by name." },
+  { id: "hodan-ahmed", groom_name: "Ahmed", bride_name: "Hodan", starts_at: "2026-08-22T16:00:00", venue: "Jazeera Palace Hotel", location_text: "Airport Road, Mogadishu", design_photo_url: "/designs/design-2-hodan-ahmed.webp", route_explanation: "Jazeera Palace Hotel is on Airport Road, Mogadishu, near Aden Adde International Airport. Arrive a little early, keep your invitation link open, and show scan 1 at the entrance to be welcomed in by name." },
+  { id: "fadumo-yusuf", groom_name: "Yusuf", bride_name: "Fadumo", starts_at: "2026-09-04T16:00:00", venue: "Decale Hotel", location_text: "Airport Road, Mogadishu", design_photo_url: "/designs/design-3-fadumo-yusuf.webp", route_explanation: "Decale Hotel is on Airport Road in Mogadishu. Arrive a little early, keep your invitation link open, and show scan 1 at the entrance to be welcomed in by name." },
+  { id: "amina-khalid", groom_name: "Khalid", bride_name: "Amina", starts_at: "2026-09-12T16:00:00", venue: "SYL Hotel", location_text: "Airport Road, Mogadishu", design_photo_url: "/designs/design-4-amina-khalid.webp", route_explanation: "SYL Hotel is on Airport Road in Mogadishu. Arrive a little early, keep your invitation link open, and show scan 1 at the entrance to be welcomed in by name." },
+];
 
 function fmtDate(iso: string) {
   return new Date(iso).toLocaleString("en-GB", {
@@ -40,11 +40,11 @@ function mapsHref(w: Wedding) {
   return `https://www.google.com/maps/dir/?api=1&destination=${dest}`;
 }
 
-const DESIGNS: { key: string; name: string; variant: ArtVariant; blurb: string }[] = [
-  { key: "maroon", name: "Maroon", variant: "maroon", blurb: "Deep maroon, cream arch and gold — the classic meher look." },
-  { key: "ivory-gold", name: "Ivory Gold", variant: "ivory", blurb: "Soft ivory with gold roses, light and elegant." },
-  { key: "blush-rose", name: "Blush Rose", variant: "blush", blurb: "Blush pink roses for a gentle, romantic invitation." },
-  { key: "midnight", name: "Midnight", variant: "midnight", blurb: "Midnight blue and gold, calm and premium." },
+const DESIGNS: { key: string; name: string; variant: ArtVariant; photo: string; blurb: string }[] = [
+  { key: "maroon", photo: "/designs/design-1-nafisa-sultan.webp", name: "Maroon", variant: "maroon", blurb: "Deep maroon, cream arch and gold — the classic meher look." },
+  { key: "ivory-gold", photo: "/designs/design-2-hodan-ahmed.webp", name: "Ivory Gold", variant: "ivory", blurb: "Soft ivory with gold roses, light and elegant." },
+  { key: "blush-rose", photo: "/designs/design-3-fadumo-yusuf.webp", name: "Blush Rose", variant: "blush", blurb: "Blush pink roses for a gentle, romantic invitation." },
+  { key: "midnight", photo: "/designs/design-4-amina-khalid.webp", name: "Midnight", variant: "midnight", blurb: "Midnight blue and gold, calm and premium." },
 ];
 
 const JOURNEY = [
@@ -76,10 +76,16 @@ export default function Home() {
     return () => clearInterval(t);
   }, []);
 
+  const allWeddings = useMemo(() => {
+    const names = new Set(weddings.map((w) => `${w.groom_name}&${w.bride_name}`.toLowerCase()));
+    const permanent = PERMANENT.filter((w) => !names.has(`${w.groom_name}&${w.bride_name}`.toLowerCase()));
+    return [...weddings, ...permanent].sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime());
+  }, [weddings]);
+
   const current = useMemo(() => {
-    const upcoming = weddings.filter((w) => new Date(w.starts_at).getTime() > now);
-    return upcoming[0] || weddings[0] || null;
-  }, [weddings, now]);
+    const upcoming = allWeddings.filter((w) => new Date(w.starts_at).getTime() > now);
+    return upcoming[0] || allWeddings[0] || PERMANENT[0];
+  }, [allWeddings, now]);
 
   const diff = current ? Math.max(0, new Date(current.starts_at).getTime() - now) : 0;
   const cd = {
@@ -150,14 +156,13 @@ export default function Home() {
               ) : (
                 <ArchArtwork variant={current ? variantFor(current) : "maroon"} className="art" />
               )}
-              {!current && <span className="sample-tag">Sample</span>}
               <div className="arch-fade">
                 <div className="af-eyebrow">Meher &amp; Wedding Invitation</div>
                 <div className="af-names">
-                  {current ? `${current.groom_name} & ${current.bride_name}` : `${SAMPLE.groom_name} & ${SAMPLE.bride_name}`}
+                  {`${current.bride_name} & ${current.groom_name}`}
                 </div>
                 <div className="af-meta">
-                  {current ? `${fmtShort(current.starts_at)} · ${current.venue}` : `${SAMPLE.dateText} · ${SAMPLE.venue}`}
+                  {`${fmtShort(current.starts_at)} · ${current.venue}`}
                 </div>
               </div>
             </div>
@@ -212,20 +217,9 @@ export default function Home() {
 
           {error && <p className="error center" style={{ marginTop: 28 }}>{error}</p>}
 
-          {loaded && weddings.length === 0 && !error && (
-            <div className="empty-state">
-              <Icon name="heart" size={34} />
-              <h3>No weddings yet — yours could be first</h3>
-              <p>
-                Order for your meher and your guests each receive a personal invitation with a
-                door scan and a get-paid scan. Payment secure from the first guest to the last.
-              </p>
-              <Link className="btn" href="/order">Order for your meher</Link>
-            </div>
-          )}
 
           <div className="wedding-grid">
-            {weddings.map((w) => (
+            {allWeddings.map((w) => (
               <article className="wedding-card" key={w.id}>
                 <div className="wc-art">
                   {w.design_photo_url ? (
@@ -237,9 +231,9 @@ export default function Home() {
                   )}
                 </div>
                 <div className="wc-body">
-                  <h3>{w.groom_name} &amp; {w.bride_name}</h3>
+                  <h3>{w.bride_name} &amp; {w.groom_name}</h3>
                   <p className="wc-meta">
-                    {fmtDate(w.starts_at)}
+                    {fmtDate(w.starts_at)} · {Math.max(0, Math.ceil((new Date(w.starts_at).getTime() - now) / 864e5))} days to go
                     <br />{w.venue}{w.location_text ? ` · ${w.location_text}` : ""}
                   </p>
                   <div className="wc-actions">
@@ -351,7 +345,7 @@ export default function Home() {
           <div className="design-grid">
             {DESIGNS.map((d) => (
               <article className="design-card" key={d.key}>
-                <div className="design-arch"><ArchArtwork variant={d.variant} /></div>
+                <div className="design-arch"><img src={d.photo} alt={`${d.name} invitation design`} /></div>
                 <h3>{d.name}</h3>
                 <p>{d.blurb}</p>
                 <Link className="btn btn-ghost btn-small" href={`/order?design=${d.key}`}>
