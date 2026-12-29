@@ -1,0 +1,38 @@
+import { NextRequest, NextResponse } from "next/server";
+import { serviceClient } from "./supabase";
+
+/**
+ * Admin = signed in with Google (Supabase Auth) AND email in ADMIN_EMAILS.
+ * Client sends the Supabase session access token as Authorization: Bearer <token>.
+ */
+export async function requireAdmin(req: NextRequest): Promise<{ email: string } | NextResponse> {
+  const header = req.headers.get("authorization") || "";
+  const token = header.replace(/^Bearer\s+/i, "");
+  if (!token) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+
+  const supabase = serviceClient();
+  const { data, error } = await supabase.auth.getUser(token);
+  if (error || !data.user?.email) {
+    return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+  }
+  const allow = (process.env.ADMIN_EMAILS || "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  if (!allow.includes(data.user.email.toLowerCase())) {
+    return NextResponse.json({ error: "This account is not an admin" }, { status: 403 });
+  }
+  return { email: data.user.email };
+}
+
+export function isError(x: unknown): x is NextResponse {
+  return x instanceof NextResponse;
+}
+
+export async function audit(weddingId: string | null, actor: string, action: string, detail = "") {
+  try {
+    await serviceClient().from("audit_log").insert({ wedding_id: weddingId, actor, action, detail });
+  } catch {
+    // Audit must never break the main action.
+  }
+}

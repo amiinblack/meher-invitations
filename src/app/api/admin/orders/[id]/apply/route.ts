@@ -1,0 +1,71 @@
+import { NextRequest, NextResponse } from "next/server";
+import { serviceClient } from "@/lib/supabase";
+import { requireAdmin, isError, audit } from "@/lib/auth";
+
+export const dynamic = "force-dynamic";
+
+/** Admin: apply an order — creates a NEW separate wedding, never overwrites. */
+export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+  const admin = await requireAdmin(req);
+  if (isError(admin)) return admin;
+  const supabase = serviceClient();
+  const { data: order } = await supabase.from("meher_orders").select("*").eq("id", params.id).single();
+  if (!order) return NextResponse.json({ error: "Order not found" }, { status: 404 });
+  if (order.applied_wedding_id) {
+    return NextResponse.json({ error: "Order already applied", wedding_id: order.applied_wedding_id }, { status: 409 });
+  }
+
+  const { data: wedding, error } = await supabase
+    .from("weddings")
+    .insert({
+      groom_name: order.groom_name,
+      bride_name: order.bride_name,
+      starts_at: order.starts_at || new Date(Date.now() + 30 * 864e5).toISOString(),
+      venue: order.hotel,
+      location_text: order.location_text,
+      venue_lat: order.venue_lat,
+      venue_lng: order.venue_lng,
+      message: order.message || "We invite you to our meher and wedding — welcome!",
+      design_style: order.design_style,
+      design_photo_url: order.design_photo_url,
+      amount_per_person_cents: order.amount_per_person_cents,
+      number_of_people: order.number_of_people,
+      guest_limit: order.number_of_people,
+      money_hidden: true,
+      payment_open_manual: false,
+      organizer_name: order.contact_name,
+      organizer_contact: order.contact_phone,
+    })
+    .select().single();
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  await supabase.from("meher_orders")
+    .update({ status: "applied", applied_wedding_id: wedding.id, updated_at: new Date().toISOString() })
+    .eq("id", params.id);
+  await audit(wedding.id, admin.email, "order_applied", `${order.groom_name} & ${order.bride_name}`);
+  return NextResponse.json({ wedding });
+}
+
+/** Admin: move order status / delete. */
+export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+  const admin = await requireAdmin(req);
+  if (isError(admin)) return admin;
+  const b = await req.json().catch(() => ({}));
+  if (!["new", "contacted", "applied", "done"].includes(b.status)) {
+    return NextResponse.json({ error: "Invalid status" }, { status: 400 });
+  }
+  const supabase = serviceClient();
+  const { data, error } = await supabase.from("meher_orders")
+    .update({ status: b.status, updated_at: new Date().toISOString() }).eq("id", params.id).select().single();
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ order: data });
+}
+
+export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+  const admin = await requireAdmin(req);
+  if (isError(admin)) return admin;
+  const supabase = serviceClient();
+  const { error } = await supabase.from("meher_orders").delete().eq("id", params.id);
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ ok: true });
+}

@@ -1,0 +1,48 @@
+import { NextRequest, NextResponse } from "next/server";
+import { serviceClient } from "@/lib/supabase";
+import { requireAdmin, isError, audit } from "@/lib/auth";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * Door scan/check-in. Admin selects the wedding at the door and scans/enters
+ * the guest code or token. A guest from another wedding is rejected.
+ * Body: { wedding_id, code, checkin?: boolean }
+ */
+export async function POST(req: NextRequest) {
+  const admin = await requireAdmin(req);
+  if (isError(admin)) return admin;
+  const b = await req.json().catch(() => ({}));
+  const code = String(b.code || "").trim();
+  if (!b.wedding_id || !code) return NextResponse.json({ error: "Select wedding and scan the code" }, { status: 400 });
+
+  const supabase = serviceClient();
+  const { data: guest } = await supabase
+    .from("guests").select("*").or(`code.eq.${code},token.eq.${code}`).maybeSingle();
+  if (!guest) return NextResponse.json({ error: "Invitation not found" }, { status: 404 });
+
+  if (guest.wedding_id !== b.wedding_id) {
+    return NextResponse.json(
+      { error: "This invitation belongs to a different wedding — not valid at this door.", wrong_wedding: true },
+      { status: 403 }
+    );
+  }
+  if (!guest.claimed) {
+    return NextResponse.json({ error: "Blank invitation — guest must fill their name first" }, { status: 400 });
+  }
+
+  let result = guest;
+  if (b.checkin) {
+    const { data, error } = await supabase
+      .from("guests")
+      .update({ checked_in_at: guest.checked_in_at || new Date().toISOString(), updated_at: new Date().toISOString() })
+      .eq("id", guest.id).select().single();
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    result = data;
+    await audit(guest.wedding_id, admin.email, "door_checkin", guest.name);
+  }
+  // Never leak phone/photo at the door.
+  return NextResponse.json({
+    guest: { id: result.id, name: result.name, party_size: result.party_size, checked_in_at: result.checked_in_at },
+  });
+}
