@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { downloadInvitationPhoto, shareInvitationPhoto, INSET_ERROR_LINE } from "@/lib/invitation-photo";
 import { weddingPhoto, couplePhoto, fmtDateSafe, safeTime } from "@/lib/wedding-shared";
@@ -22,9 +22,12 @@ export default function InvitePage({ params }: { params: { token: string } }) {
   const [downloading, setDownloading] = useState(false);
   const [uploading, setUploading] = useState(false);
 
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     try {
-      const r = await fetch(`/api/invite/${token}`);
+      const r = await fetch(`/api/invite/${token}`, { cache: "no-store" });
+      if (seq !== loadSeq.current) return; // a newer load (e.g. after Save) wins
       const d = await r.json().catch(() => ({}));
       if (d.error) setError(d.error);
       else if (!d.guest || !d.wedding) setError("Invitation not found");
@@ -34,7 +37,7 @@ export default function InvitePage({ params }: { params: { token: string } }) {
         // Prefill what Admin already wrote, so the guest only confirms.
         setName((prev) => prev || d.guest?.name || "");
         setPhone((prev) => prev || d.guest?.phone || "");
-        setPay((prev: any) => ({ ...prev, phone: prev.phone || d.guest?.phone || "" }));
+        setPay((prev: any) => ({ ...prev, phone: prev.phone || d.guest?.phone || "", holder_name: prev.holder_name || d.guest?.name || "" }));
       }
     } catch {
       // Keep any already-loaded invitation on screen; only a first load
@@ -81,7 +84,11 @@ export default function InvitePage({ params }: { params: { token: string } }) {
   );
 
   const { guest, wedding, payout } = data;
-  const dearName = guest.claimed && guest.name ? `Dear ${guest.name}` : "Dear your name, you're invited";
+  // Live preview: as the guest types, their name appears on the strip.
+  // After Save, the saved name shows everywhere. Placeholder only when
+  // there is truly no name yet. Phone never goes on the photo.
+  const displayName = (guest.claimed ? (guest.name || "") : (name.trim() || guest.name || "")).trim();
+  const dearName = displayName ? `Dear ${displayName}` : "Dear your name, you're invited";
 
   async function uploadGuestPhoto(file: File) {
     if (uploading) return;
@@ -108,8 +115,18 @@ export default function InvitePage({ params }: { params: { token: string } }) {
         body: JSON.stringify({ name, phone, photo_url: photoUrl || null }),
       });
       const d = await r.json().catch(() => ({}));
-      setMsg(d.error || "Saved. Your name is now on your invitation photo.");
-      if (!d.error) load();
+      if (d.error) { setMsg(d.error); return; }
+      // Use the saved guest from the response right away — the strip,
+      // download and share photo show "Dear <name>" with no refresh.
+      const saved = d.guest || {};
+      const savedName = (saved.name || name).trim();
+      const savedPhone = saved.phone || phone;
+      loadSeq.current++; // any older in-flight load must not overwrite this
+      setData((prev: any) => prev ? { ...prev, guest: { ...prev.guest, ...saved, name: savedName, phone: savedPhone, claimed: true, edit_locked: true } } : prev);
+      setName(savedName); setPhone(savedPhone);
+      setPay((prev: any) => ({ ...prev, phone: prev.phone || savedPhone, holder_name: prev.holder_name || savedName }));
+      setMsg(`Saved. Dear ${savedName} — your name is now on your invitation photo.`);
+      load();
     } catch {
       setMsg("Could not save — check your connection and try again.");
     } finally { setSaving(false); }
@@ -147,7 +164,7 @@ export default function InvitePage({ params }: { params: { token: string } }) {
       doorQr,
       payQr,
       paymentOpen: wedding.payment_open,
-      filename: `invitation-${(guest.name || "blank").trim().replace(/\s+/g, "-")}-${wedding.groom_name}-${wedding.bride_name}.png`,
+      filename: `invitation-${(displayName || "blank").trim().replace(/\s+/g, "-")}-${wedding.groom_name}-${wedding.bride_name}.png`,
     };
   }
 

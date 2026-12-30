@@ -57,7 +57,7 @@ async function POSTHandler(req: NextRequest, { params }: { params: { token: stri
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   if (!data) return NextResponse.json({ error: LOCKED_LINE }, { status: 403 });
   await audit(guest.wedding_id, "guest", "invitation_claimed", name);
-  return NextResponse.json({ guest: { id: data.id, name: data.name, claimed: true } });
+  return NextResponse.json({ guest: { id: data.id, name: data.name, phone: data.phone, code: data.code, claimed: true, edit_locked: true } });
 }
 
 // apiErrorWrapper: every API error is JSON, never an empty 500.

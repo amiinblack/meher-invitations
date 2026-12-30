@@ -485,7 +485,7 @@ export default function AdminPage() {
       brideName: w.bride_name,
       startsAt: w.starts_at,
       venue: w.venue,
-      dearName: g.claimed && g.name ? `Dear ${g.name}` : "Dear your name, you're invited",
+      dearName: g.name ? `Dear ${g.name}` : "Dear your name, you're invited",
       doorQr: scans.door,
       payQr: scans.pay,
       paymentOpen: w.payment_open,
@@ -885,7 +885,7 @@ export default function AdminPage() {
                 p ? (p.status === "paid" ? `Paid $${(p.amount_cents / 100).toLocaleString()}` : `Waiting $${(p.amount_cents / 100).toLocaleString()}`) : "No payment request",
               ].join(" · ");
               const scans = qrMap[g.token];
-              const dearName = g.claimed && g.name ? `Dear ${g.name}` : "Dear your name, you're invited";
+              const dearName = g.name ? `Dear ${g.name}` : "Dear your name, you're invited";
               return (
                 <div key={g.id} className={`guest-row invitation-row row-enter${deletingIds[g.id] ? " row-leaving" : ""}`} style={{ animationDelay: `${Math.min(gi, 8) * 45}ms` }}>
                   <div className="invite-thumb" aria-label={`Invitation photo for ${g.name || "blank invitation"}`}>
