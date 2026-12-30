@@ -258,9 +258,12 @@ export default function AdminPage() {
     if (d.error) setMsg(d.error); else { setMsg("Invitation deleted."); loadDetail(); }
   }
 
-  const dbNames = new Set(weddings.map((x) => `${x.groom_name}&${x.bride_name}`.toLowerCase()));
-  const permanentShown = PERMANENT.filter((x) => !dbNames.has(`${x.groom_name}&${x.bride_name}`.toLowerCase()));
-  const allCards = [...weddings, ...permanentShown].sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime());
+  const wkey = (x: any) => `${String(x.groom_name).trim().toLowerCase()}&${String(x.bride_name).trim().toLowerCase()}`;
+  const seenCards = new Set<string>();
+  const dbWeddings = weddings.filter((x) => { const k = `${wkey(x)}|${new Date(x.starts_at).getTime()}`; if (seenCards.has(k)) return false; seenCards.add(k); return true; });
+  const dbNames = new Set(dbWeddings.map(wkey));
+  const permanentShown = PERMANENT.filter((x) => !dbNames.has(wkey(x)));
+  const allCards = [...dbWeddings, ...permanentShown].sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime());
 
   function openWedding(x: any) {
     setViewed(x);
@@ -363,7 +366,7 @@ export default function AdminPage() {
         <>
           <label>Manage wedding</label>
           <select value={selected} onChange={(e) => { setSelected(e.target.value); setNewInvites([]); }}>
-            {weddings.map((x) => (
+            {dbWeddings.map((x) => (
               <option key={x.id} value={x.id}>
                 {x.groom_name} &amp; {x.bride_name} — {new Date(x.starts_at).toLocaleDateString("en-GB")}
               </option>

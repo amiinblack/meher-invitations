@@ -78,9 +78,12 @@ export default function Home() {
   }, []);
 
   const allWeddings = useMemo(() => {
-    const names = new Set(weddings.map((w) => `${w.groom_name}&${w.bride_name}`.toLowerCase()));
-    const permanent = PERMANENT.filter((w) => !names.has(`${w.groom_name}&${w.bride_name}`.toLowerCase()));
-    return [...weddings, ...permanent].sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime());
+    const key = (w: any) => `${String(w.groom_name).trim().toLowerCase()}&${String(w.bride_name).trim().toLowerCase()}`;
+    const seen = new Set<string>();
+    const db = weddings.filter((w) => { const k = `${key(w)}|${new Date(w.starts_at).getTime()}`; if (seen.has(k)) return false; seen.add(k); return true; });
+    const names = new Set(db.map(key));
+    const permanent = PERMANENT.filter((w) => !names.has(key(w)));
+    return [...db, ...permanent].sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime());
   }, [weddings]);
 
   const current = useMemo(() => {

@@ -126,3 +126,9 @@ on conflict (id) do nothing;
 drop policy if exists "public read photos" on storage.objects;
 create policy "public read photos" on storage.objects
   for select using (bucket_id in ('design-photos','couple-photos','guest-photos'));
+
+-- ============ OPTIONAL: prevent duplicate seeded weddings ============
+-- Run ONLY after deleting any existing duplicate rows (same couple + start),
+-- otherwise index creation fails. Keep the earliest created_at per group.
+-- create unique index if not exists weddings_couple_start_unique
+--   on public.weddings (lower(trim(groom_name)), lower(trim(bride_name)), starts_at);

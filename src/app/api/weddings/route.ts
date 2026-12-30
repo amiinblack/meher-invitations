@@ -12,22 +12,48 @@ const PERMANENT_WEDDINGS = [
   { groom_name: "Khalid", bride_name: "Amina", starts_at: "2026-09-12T16:00:00+03:00", venue: "SYL Hotel", location_text: "Airport Road, Mogadishu", design_style: "midnight", design_photo_url: "/designs/design-4-amina-khalid.webp", route_explanation: "SYL Hotel is on Airport Road in Mogadishu. Arrive a little early, keep your invitation link open, and show scan 1 at the entrance to be welcomed in by name." },
 ];
 
-/** The 4 house weddings are always there AND fully manageable in Admin:
- *  seed any missing one into the DB (idempotent, matched by couple names). */
+const norm = (v: any) => String(v || "").trim().toLowerCase().replace(/\s+/g, " ");
+const weddingKey = (w: any) =>
+  `${norm(w.groom_name)}|${norm(w.bride_name)}|${new Date(w.starts_at).getTime()}`;
+
+/** The 4 house weddings are always there AND fully manageable in Admin.
+ *  Race-safe seeding without a schema change: handle ONE wedding at a time
+ *  (check -> insert -> recheck). If a concurrent request inserted the same
+ *  wedding first, delete our just-created duplicate, keeping the earliest. */
 async function ensurePermanentWeddings(supabase: ReturnType<typeof serviceClient>) {
-  try {
-    const { data: existing } = await supabase.from("weddings").select("groom_name,bride_name");
-    const names = new Set((existing || []).map((w: any) => `${w.groom_name.trim().toLowerCase()}&${w.bride_name.trim().toLowerCase()}`));
-    const missing = PERMANENT_WEDDINGS.filter(
-      (w) => !names.has(`${w.groom_name.toLowerCase()}&${w.bride_name.toLowerCase()}`)
-    );
-    if (missing.length) {
-      await supabase.from("weddings").insert(missing.map((w) => ({
+  for (const w of PERMANENT_WEDDINGS) {
+    try {
+      const { data: existing } = await supabase
+        .from("weddings").select("id,groom_name,bride_name,starts_at,created_at")
+        .order("created_at", { ascending: true });
+      if ((existing || []).some((x: any) => weddingKey(x) === weddingKey(w))) continue;
+      const { data: inserted } = await supabase.from("weddings").insert({
         ...w, amount_per_person_cents: 2000, number_of_people: 100, guest_limit: 100,
         money_hidden: true, payment_open_manual: false,
-      })));
-    }
-  } catch { /* homepage still renders from its built-in list */ }
+      }).select("id,created_at").single();
+      if (!inserted) continue;
+      // Recheck: if another request won the race, remove our duplicate.
+      const { data: after } = await supabase
+        .from("weddings").select("id,groom_name,bride_name,starts_at,created_at")
+        .order("created_at", { ascending: true });
+      const same = (after || []).filter((x: any) => weddingKey(x) === weddingKey(w));
+      if (same.length > 1 && same[0].id !== inserted.id) {
+        await supabase.from("weddings").delete().eq("id", inserted.id);
+      }
+    } catch { /* homepage still renders from its built-in list */ }
+  }
+}
+
+/** Drop duplicate rows (same normalized couple + start time), earliest wins. */
+function dedupeWeddings(rows: any[]) {
+  const seen = new Map<string, any>();
+  for (const w of [...rows].sort((a, b) =>
+    new Date(a.created_at || a.starts_at).getTime() - new Date(b.created_at || b.starts_at).getTime())) {
+    const k = weddingKey(w);
+    if (!seen.has(k)) seen.set(k, w);
+  }
+  return Array.from(seen.values()).sort((a, b) =>
+    new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime());
 }
 
 /** Public: upcoming weddings. Money amounts are never exposed here. */
@@ -37,12 +63,12 @@ export async function GET() {
   const { data, error } = await supabase
     .from("weddings")
     .select(
-      "id,groom_name,bride_name,starts_at,venue,location_text,venue_lat,venue_lng,route_explanation,message,design_style,design_photo_url,couple_photo_url,money_hidden,payment_open_manual,payment_unlock_at"
+      "id,groom_name,bride_name,starts_at,created_at,venue,location_text,venue_lat,venue_lng,route_explanation,message,design_style,design_photo_url,couple_photo_url,money_hidden,payment_open_manual,payment_unlock_at"
     )
     .order("starts_at", { ascending: true });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({
-    weddings: (data || []).map((w: any) => ({ ...w, payment_open: paymentIsOpen(w) })),
+    weddings: dedupeWeddings(data || []).map((w: any) => ({ ...w, payment_open: paymentIsOpen(w) })),
   });
 }
 
