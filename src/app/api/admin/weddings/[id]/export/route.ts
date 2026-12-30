@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { serviceClient } from "@/lib/supabase";
 import { requireAdmin, isError } from "@/lib/auth";
 import { csvEscape } from "@/lib/utils";
+import { resolveWeddingGroup } from "@/lib/wedding-group";
 
 export const dynamic = "force-dynamic";
 
@@ -10,18 +11,28 @@ async function GETHandler(req: NextRequest, { params }: { params: { id: string }
   const admin = await requireAdmin(req);
   if (isError(admin)) return admin;
   const type = req.nextUrl.searchParams.get("type") || "guests";
+  if (type !== "guests" && type !== "payouts") {
+    return NextResponse.json({ error: "Unknown export type" }, { status: 400 });
+  }
   const supabase = serviceClient();
+  // Whole duplicate group, whichever row the invitations/payouts were made
+  // under — and a failed read is an honest error, never an empty CSV that
+  // looks like nobody was invited / nobody requested payment.
+  const group = await resolveWeddingGroup(supabase, params.id, "id,groom_name,bride_name,starts_at");
+  if (!group.ok) return NextResponse.json({ error: group.error }, { status: group.status });
   let csv = "";
 
   if (type === "payouts") {
-    const { data } = await supabase.from("payout_requests").select("*").eq("wedding_id", params.id).order("created_at");
+    const { data, error } = await supabase.from("payout_requests").select("*").in("wedding_id", group.groupIds).order("created_at");
+    if (error) return NextResponse.json({ error: "Could not load payments for the CSV. Please try again." }, { status: 500 });
     csv = "holder_name,phone,payment_type,amount_usd,status,submitted,paid_at\n" +
       (data || []).map((p: any) =>
         [p.holder_name, p.phone, p.payment_type, (p.amount_cents / 100).toFixed(2), p.status, p.created_at, p.paid_at || ""]
           .map(csvEscape).join(",")
       ).join("\n");
   } else {
-    const { data } = await supabase.from("guests").select("*").eq("wedding_id", params.id).order("created_at");
+    const { data, error } = await supabase.from("guests").select("*").in("wedding_id", group.groupIds).order("created_at");
+    if (error) return NextResponse.json({ error: "Could not load invitations for the CSV. Please try again." }, { status: 500 });
     csv = "name,phone,code,claimed,checked_in,party_size,side\n" +
       (data || []).map((g: any) =>
         [g.name, g.phone, g.code, g.claimed ? "yes" : "no", g.checked_in_at || "", g.party_size, g.side]
@@ -33,6 +44,7 @@ async function GETHandler(req: NextRequest, { params }: { params: { id: string }
     headers: {
       "Content-Type": "text/csv",
       "Content-Disposition": `attachment; filename="${type}-${params.id}.csv"`,
+      "Cache-Control": "no-store",
     },
   });
 }

@@ -92,6 +92,7 @@ export default function AdminPage() {
     setDetailError("");
     setDetailLoading(!!id);
     setNewInvites([]);
+    setSearch(""); setFilter("all"); // a stale search/filter must never hide this wedding's list
     setMakeError(""); setMakeSuccess("");
     try {
       if (id) window.localStorage.setItem("admin-wedding-id", id);
@@ -122,6 +123,11 @@ export default function AdminPage() {
       if (d.error) { setMsg(`Could not load weddings: ${d.error}`); setWeddings([]); setWeddingsLoaded(true); return; }
       const list = dedupeWeddings(Array.isArray(d.weddings) ? d.weddings : []);
       setWeddings(list);
+      setCounts((prev) => {
+        const next = { ...prev };
+        for (const x of list) { const id = String(x.id); if (next[id] == null && x.invitation_count != null) next[id] = Number(x.invitation_count) || 0; }
+        return next;
+      });
       setWeddingsLoaded(true);
       // Choose the wedding BEFORE the slow counts fetch, and never overwrite
       // a selection Admin already made (the old code set list[0] after the
@@ -129,7 +135,8 @@ export default function AdminPage() {
       if (!selectedRef.current && list.length) {
         let saved = "";
         try { saved = window.localStorage.getItem("admin-wedding-id") || ""; } catch { /* ignore */ }
-        const savedRow = list.find((x: any) => String(x.id) === saved);
+        const savedRow = list.find((x: any) => String(x.id) === saved)
+          || list.find((x: any) => Array.isArray(x.duplicate_ids) && x.duplicate_ids.map(String).includes(saved));
         if (savedRow) {
           selectWedding(String(savedRow.id));
           setViewed(savedRow);
@@ -366,6 +373,7 @@ export default function AdminPage() {
       }
       // Success only after the server confirms rows saved (§7.2).
       if (selectedRef.current === forId) setNewInvites(saved);
+      setSearch(""); setFilter("all"); // new rows must be visible in the list, never filtered out
       countsVersion.current++;
       setCounts((prev) => ({ ...prev, [forId]: (prev[forId] ?? allGuests.length) + saved.length }));
       if (saved.length < requested) {
@@ -375,6 +383,10 @@ export default function AdminPage() {
         setMakeSuccess(line); setMsg(line);
       }
       await loadDetail();
+      // Bring the list to Admin instead of leaving it screens below the fold.
+      if (selectedRef.current === forId) {
+        setTimeout(() => document.getElementById("invitations-made")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+      }
     } finally {
       setMakingGuests(false);
     }
@@ -677,7 +689,16 @@ export default function AdminPage() {
           {vd.permanent ? (
             <p className="center"><button className="btn" onClick={() => prefillFrom(vd)}>Fill form to create this wedding</button></p>
           ) : (
+            <>
             <p className="muted center">Add invitations below — then every guest&apos;s link, photo and two private scans appear in <b>Invitations made</b>, ready for WhatsApp.</p>
+            {String(vd.id) === selected && (
+              <p className="center">
+                <button className="btn btn-small" onClick={() => document.getElementById("invitations-made")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+                  See invitations made ({counts[vd.id] ?? stats.made})
+                </button>
+              </p>
+            )}
+            </>
           )}
         </section>
       )}
@@ -760,38 +781,20 @@ export default function AdminPage() {
             <div className="stat"><b>{stats.spotsLeft === null ? "Open" : stats.spotsLeft}</b><span>Spots left</span></div>
           </section>
 
-          <section className="card" id="couple-photo">
-            <h3>Attach groom &amp; bride photo</h3>
-            <p className="muted">
-              This exact photo of {w.groom_name} &amp; {w.bride_name} appears inside every
-              invitation photo for this wedding — in the list below, on the guest&apos;s page,
-              and in the WhatsApp photo you send.
-            </p>
-            {couplePhoto(w) && (
-              <p className="center">
-                <img loading="lazy" decoding="async" src={couplePhoto(w) as string} alt={`${w.bride_name} and ${w.groom_name}`}
-                     style={{ maxWidth: 180, width: "100%", aspectRatio: "4 / 5", objectFit: "contain", background: "#fff", borderRadius: "90px 90px 14px 14px", border: "3px solid #0b6b3a" }} />
-              </p>
-            )}
-            {!w.couple_photo_url && (
-              <p className="error" role="alert">
-                No groom &amp; bride photo attached yet for this wedding — attach one now so it
-                appears inside the invitation photo.
-                {couplePhoto(w) ? " The design photo is shown inside until you attach the couple photo." : ""}
-              </p>
-            )}
-            <label>{w.couple_photo_url ? "Change groom & bride photo" : "Attach groom & bride photo"}</label>
-            <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy["upload-couple_photo_url"]}
-                   onChange={(e) => e.target.files?.[0] && upload("couple-photos", e.target.files[0], "couple_photo_url")} />
-            {busy["upload-couple_photo_url"] && <p className="muted" role="status">Uploading photo…</p>}
-          </section>
-
           <section className="card" id="make-invitations">
             <h3>Add invitations</h3>
             <p className="muted">
               Make a personal invitation for a named guest, or blank invitations to send to anyone.
               Each one gets its own photo invitation and link, ready to send on WhatsApp.
             </p>
+            {!w.couple_photo_url && (
+              <p className="error" role="alert">
+                No groom &amp; bride photo attached yet for this wedding.{" "}
+                <button className="btn btn-ghost btn-small" onClick={() => document.getElementById("couple-photo")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+                  Attach groom &amp; bride photo
+                </button>
+              </p>
+            )}
             <form onSubmit={makeGuests}>
               <div className="grid2">
                 <div><label>Guest name (optional)</label>
@@ -832,7 +835,7 @@ export default function AdminPage() {
           </section>
 
           <section className="card" id="invitations-made">
-            <h3>Invitations made ({allGuests.length}) — {stats.claimed} filled · {stats.notFilled} not filled yet</h3>
+            <h3>Invitations made ({allGuests.length}) — {stats.claimed} filled · {stats.notFilled} not filled yet{guests.length !== allGuests.length ? ` · showing ${guests.length} of ${allGuests.length}` : ""}</h3>
             <p className="muted">
               For {w.groom_name} &amp; {w.bride_name} — every guest&apos;s link, photo and two private scans, ready to send. Each invitation has its
               own private link, its own photo, and its own two private scans — 1 · Door and 2 · Get paid.
@@ -887,7 +890,7 @@ export default function AdminPage() {
               const scans = qrMap[g.token];
               const dearName = g.name ? `Dear ${g.name}` : "Dear your name, you're invited";
               return (
-                <div key={g.id} className={`guest-row invitation-row row-enter${deletingIds[g.id] ? " row-leaving" : ""}`} style={{ animationDelay: `${Math.min(gi, 8) * 45}ms` }}>
+                <div key={g.id} className={`guest-row invitation-row row-enter${deletingIds[g.id] ? " row-leaving" : ""}${newInvites.some((n: any) => n.id === g.id) ? " row-new" : ""}`} style={{ animationDelay: `${Math.min(gi, 8) * 45}ms` }}>
                   <div className="invite-thumb" aria-label={`Invitation photo for ${g.name || "blank invitation"}`}>
                     {weddingPhoto(w) ? (
                       <div className="invite-thumb-photo">
@@ -932,6 +935,7 @@ export default function AdminPage() {
                   <div>
                     {g.photo_url && <img loading="lazy" decoding="async" className="thumb" src={g.photo_url} alt="" />}{" "}
                     <b>{g.name || "Blank invitation"}</b>{" "}
+                    {newInvites.some((n: any) => n.id === g.id) && <><span className="badge badge-filled">Just made</span>{" "}</>}
                     <span className={filled ? "badge badge-filled" : "badge badge-notfilled"}>{filled ? "Filled" : "Not filled"}</span>{" "}
                     <span className="badge">{g.checked_in_at ? "Checked in" : "Not checked in"}</span>{" "}
                     <span className="badge">{p ? (p.status === "paid" ? "Paid" : "Waiting to be paid") : "Not paid yet"}</span>
@@ -994,6 +998,32 @@ export default function AdminPage() {
             })}
           </section>
 
+
+          <section className="card" id="couple-photo">
+            <h3>Attach groom &amp; bride photo</h3>
+            <p className="muted">
+              This exact photo of {w.groom_name} &amp; {w.bride_name} appears inside every
+              invitation photo for this wedding — in the list below, on the guest&apos;s page,
+              and in the WhatsApp photo you send.
+            </p>
+            {couplePhoto(w) && (
+              <p className="center">
+                <img loading="lazy" decoding="async" src={couplePhoto(w) as string} alt={`${w.bride_name} and ${w.groom_name}`}
+                     style={{ maxWidth: 180, width: "100%", aspectRatio: "4 / 5", objectFit: "contain", background: "#fff", borderRadius: "90px 90px 14px 14px", border: "3px solid #0b6b3a" }} />
+              </p>
+            )}
+            {!w.couple_photo_url && (
+              <p className="error" role="alert">
+                No groom &amp; bride photo attached yet for this wedding — attach one now so it
+                appears inside the invitation photo.
+                {couplePhoto(w) ? " The design photo is shown inside until you attach the couple photo." : ""}
+              </p>
+            )}
+            <label>{w.couple_photo_url ? "Change groom & bride photo" : "Attach groom & bride photo"}</label>
+            <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy["upload-couple_photo_url"]}
+                   onChange={(e) => e.target.files?.[0] && upload("couple-photos", e.target.files[0], "couple_photo_url")} />
+            {busy["upload-couple_photo_url"] && <p className="muted" role="status">Uploading photo…</p>}
+          </section>
 
           <section className="card">
             <h3>{w.groom_name} &amp; {w.bride_name}</h3>

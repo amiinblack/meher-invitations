@@ -16,6 +16,7 @@ export default function InvitePage({ params }: { params: { token: string } }) {
   const [photoUrl, setPhotoUrl] = useState("");
   const [pay, setPay] = useState<any>({ payment_type: "EVC Plus" });
   const [msg, setMsg] = useState("");
+  const [formMsg, setFormMsg] = useState("");
   const [sharing, setSharing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [requesting, setRequesting] = useState(false);
@@ -23,22 +24,25 @@ export default function InvitePage({ params }: { params: { token: string } }) {
   const [uploading, setUploading] = useState(false);
 
   const loadSeq = useRef(0);
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<any> => {
     const seq = ++loadSeq.current;
     try {
       const r = await fetch(`/api/invite/${token}`, { cache: "no-store" });
-      if (seq !== loadSeq.current) return; // a newer load (e.g. after Save) wins
       const d = await r.json().catch(() => ({}));
-      if (d.error) setError(d.error);
-      else if (!d.guest || !d.wedding) setError("Invitation not found");
+      if (seq !== loadSeq.current) return null; // a newer load (e.g. after Save) wins
+      if (d.error) { setError(d.error); return null; }
+      if (!d.guest || !d.wedding) { setError("Invitation not found"); return null; }
+      setError("");
+      setData(d);
+      // Prefill what Admin already wrote, so the guest only confirms.
+      // A claimed guest's inputs always mirror the database row.
+      if (d.guest.claimed) { setName(d.guest.name || ""); setPhone(d.guest.phone || ""); }
       else {
-        setError("");
-        setData(d);
-        // Prefill what Admin already wrote, so the guest only confirms.
         setName((prev) => prev || d.guest?.name || "");
         setPhone((prev) => prev || d.guest?.phone || "");
-        setPay((prev: any) => ({ ...prev, phone: prev.phone || d.guest?.phone || "", holder_name: prev.holder_name || d.guest?.name || "" }));
       }
+      setPay((prev: any) => ({ ...prev, phone: prev.phone || d.guest?.phone || "", holder_name: prev.holder_name || d.guest?.name || "" }));
+      return d;
     } catch {
       // Keep any already-loaded invitation on screen; only a first load
       // with nothing to show becomes a calm error.
@@ -46,6 +50,7 @@ export default function InvitePage({ params }: { params: { token: string } }) {
         if (!prev) setError("Could not load your invitation. Please check your connection and refresh.");
         return prev;
       });
+      return null;
     }
   }, [token]);
 
@@ -87,7 +92,11 @@ export default function InvitePage({ params }: { params: { token: string } }) {
   // Live preview: as the guest types, their name appears on the strip.
   // After Save, the saved name shows everywhere. Placeholder only when
   // there is truly no name yet. Phone never goes on the photo.
-  const displayName = (guest.claimed ? (guest.name || "") : (name.trim() || guest.name || "")).trim();
+  // Saved + locked: the database name, exactly as refresh will read it.
+  // Not yet saved (or Admin-unlocked for correction): live typed preview.
+  const displayName = (guest.claimed && guest.edit_locked
+    ? (guest.name || "")
+    : (name.trim() || guest.name || "")).trim();
   const dearName = displayName ? `Dear ${displayName}` : "Dear your name, you're invited";
 
   async function uploadGuestPhoto(file: File) {
@@ -109,26 +118,40 @@ export default function InvitePage({ params }: { params: { token: string } }) {
     e.preventDefault();
     if (saving) return;
     setSaving(true);
+    setFormMsg("");
     try {
       const r = await fetch(`/api/invite/${token}/claim`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, phone, photo_url: photoUrl || null }),
       });
       const d = await r.json().catch(() => ({}));
-      if (d.error) { setMsg(d.error); return; }
-      // Use the saved guest from the response right away — the strip,
-      // download and share photo show "Dear <name>" with no refresh.
-      const saved = d.guest || {};
-      const savedName = (saved.name || name).trim();
-      const savedPhone = saved.phone || phone;
+      if (!r.ok || d.error || !d.saved || !d.guest?.name) {
+        // Honest failure INSIDE the form, where the guest is looking.
+        // The typed name on the strip is only a preview until Save
+        // succeeds — say so, keep the form and typed values for retry.
+        const line = d.error || "Not saved — please tap Save again.";
+        setFormMsg(`${line} Your name on the invitation above is only a preview until it saves.`);
+        setMsg(line);
+        return;
+      }
+      // Proof path: success only after a FRESH GET returns the saved
+      // name from the database — never from the typed preview. The strip
+      // then shows exactly what refresh/Admin/door will read.
       loadSeq.current++; // any older in-flight load must not overwrite this
-      setData((prev: any) => prev ? { ...prev, guest: { ...prev.guest, ...saved, name: savedName, phone: savedPhone, claimed: true, edit_locked: true } } : prev);
-      setName(savedName); setPhone(savedPhone);
-      setPay((prev: any) => ({ ...prev, phone: prev.phone || savedPhone, holder_name: prev.holder_name || savedName }));
-      setMsg(`Saved. Dear ${savedName} — your name is now on your invitation photo.`);
-      load();
+      const fresh = await load();
+      const storedName = String(fresh?.guest?.name || "").trim();
+      if (!fresh || !fresh.guest?.claimed || storedName !== String(d.guest.name).trim()) {
+        const line = "Not saved yet — we could not confirm your name in the database. Please tap Save again.";
+        setFormMsg(line); setMsg(line);
+        return;
+      }
+      setName(storedName); setPhone(fresh.guest.phone || "");
+      setPay((prev: any) => ({ ...prev, phone: prev.phone || fresh.guest.phone || "", holder_name: prev.holder_name || storedName }));
+      setFormMsg("");
+      setMsg(`Saved. Dear ${storedName} — your name is saved and on your invitation photo. Refresh and it will still be here.`);
     } catch {
-      setMsg("Could not save — check your connection and try again.");
+      const line = "Not saved — check your connection and tap Save again. Your name above is only a preview until it saves.";
+      setFormMsg(line); setMsg(line);
     } finally { setSaving(false); }
   }
 
@@ -299,6 +322,10 @@ export default function InvitePage({ params }: { params: { token: string } }) {
           <input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading}
                  onChange={(e) => e.target.files?.[0] && uploadGuestPhoto(e.target.files[0])} />
           {uploading && <p className="muted" role="status">Uploading your photo…</p>}
+          {formMsg && <p className="error" role="alert">{formMsg}</p>}
+          {!formMsg && name.trim() && !guest.claimed && (
+            <p className="muted" role="status">Preview only — tap Save and your name is saved on your invitation for good.</p>
+          )}
           <p className="center"><button className={`btn${saving ? " btn-spinner" : ""}`} disabled={saving || uploading}>{saving ? "Saving…" : "Save"}</button></p>
         </form>
       )}

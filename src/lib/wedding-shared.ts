@@ -107,9 +107,23 @@ function sortByStart<T extends WeddingLike>(rows: T[]): T[] {
 }
 
 /**
- * De-duplicate wedding rows. House couples de-duplicate by couple names
- * ONLY (any date), earliest created wins. Other weddings de-duplicate by
- * couple + start time. House rows also get their own photo filled in.
+ * Identity of one wedding across duplicate database rows. House couples
+ * group by couple names ONLY (any date); other weddings by couple + start
+ * time. Every duplicate row of the same wedding shares this key, so
+ * invitations made under ANY of its rows belong to the same list.
+ */
+export function weddingGroupKey(w: WeddingLike): string {
+  return isPermanentCouple(w)
+    ? `house|${coupleKey(w)}`
+    : `${coupleKey(w)}|${safeTime(w.starts_at) ?? "nodate"}`;
+}
+
+/**
+ * De-duplicate wedding rows (see weddingGroupKey). The kept row carries
+ * `invitation_count` summed across ALL duplicate rows and `duplicate_ids`
+ * listing every row id in the group — invitations exist under duplicate
+ * rows too, and Admin must find them where they were made, never lose
+ * them behind de-duplication. House rows also get their own photo filled.
  */
 export function dedupeWeddings<T extends WeddingLike>(rows: T[]): T[] {
   const ordered = [...rows].sort((a, b) => {
@@ -117,21 +131,31 @@ export function dedupeWeddings<T extends WeddingLike>(rows: T[]): T[] {
     const tb = safeTime(b.created_at) ?? safeTime(b.starts_at) ?? 0;
     return ta - tb;
   });
-  const seen = new Map<string, number>();
+  const seen = new Map<string, { at: number; ids: string[]; total: number; keptCount: number }>();
   const out: T[] = [];
   for (const w of ordered) {
-    const k = isPermanentCouple(w)
-      ? `house|${coupleKey(w)}`
-      : `${coupleKey(w)}|${safeTime(w.starts_at) ?? "nodate"}`;
+    const k = weddingGroupKey(w);
     const row = w.design_photo_url || w.couple_photo_url ? w : { ...w, design_photo_url: weddingPhoto(w) };
-    const at = seen.get(k);
-    if (at === undefined) {
-      seen.set(k, out.length);
-      out.push(row);
-    } else if (Number((w as any).invitation_count || 0) > Number((out[at] as any).invitation_count || 0)) {
-      // Duplicate rows: the one actually holding invitations wins, so Admin
-      // can never be shown 0 while invitations exist on the other row (§7).
-      out[at] = row;
+    const count = Number((w as any).invitation_count || 0);
+    const priorIds = Array.isArray((w as any).duplicate_ids) ? (w as any).duplicate_ids.map(String) : [];
+    const group = seen.get(k);
+    if (group === undefined) {
+      const ids = Array.from(new Set([...(w.id ? [String(w.id)] : []), ...priorIds]));
+      seen.set(k, { at: out.length, ids, total: count, keptCount: count });
+      out.push({ ...row, invitation_count: count, duplicate_ids: ids } as T);
+    } else {
+      group.total += count;
+      for (const id of [...(w.id ? [String(w.id)] : []), ...priorIds]) {
+        if (!group.ids.includes(id)) group.ids.push(id);
+      }
+      if (count > group.keptCount) {
+        // Duplicate rows: the one holding the most invitations wins as the
+        // visible row, but the count stays the group total and every row
+        // id stays reachable via duplicate_ids.
+        group.keptCount = count;
+        out[group.at] = row;
+      }
+      out[group.at] = { ...out[group.at], invitation_count: group.total, duplicate_ids: [...group.ids] } as T;
     }
   }
   return sortByStart(out);

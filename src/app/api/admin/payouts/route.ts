@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { serviceClient } from "@/lib/supabase";
 import { requireAdmin, isError } from "@/lib/auth";
+import { resolveWeddingGroup } from "@/lib/wedding-group";
 
 export const dynamic = "force-dynamic";
 
@@ -16,25 +17,38 @@ async function GETHandler(req: NextRequest) {
   const weddingId = req.nextUrl.searchParams.get("wedding_id") || "";
   const supabase = serviceClient();
 
+  // Filter by the whole duplicate group: payouts can sit under any row of
+  // the selected wedding, and the selected id may itself be a remembered
+  // duplicate. A failed group read is an honest 500, never a silent
+  // single-row filter that would hide waiting guests.
+  let groupIds: string[] | null = null;
+  if (weddingId) {
+    const group = await resolveWeddingGroup(supabase, weddingId, "id,groom_name,bride_name,starts_at");
+    if (!group.ok) return NextResponse.json({ error: group.error }, { status: group.status });
+    groupIds = group.groupIds;
+  }
   let query = supabase
     .from("payout_requests")
     .select("*")
     .order("created_at", { ascending: true })
     .limit(1000);
-  if (weddingId) query = query.eq("wedding_id", weddingId);
+  if (groupIds) query = query.in("wedding_id", groupIds);
   const { data: payouts, error } = await query;
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: "Could not load payments. Please try again." }, { status: 500 });
 
   const guestIds = Array.from(new Set((payouts || []).map((p: any) => p.guest_id)));
   const weddingIds = Array.from(new Set((payouts || []).map((p: any) => p.wedding_id)));
-  const [{ data: guests }, { data: weddings }] = await Promise.all([
+  const [{ data: guests, error: guestsError }, { data: weddings, error: weddingsError }] = await Promise.all([
     guestIds.length
       ? supabase.from("guests").select("id,name,code").in("id", guestIds)
-      : Promise.resolve({ data: [] as any[] }),
+      : Promise.resolve({ data: [] as any[], error: null }),
     weddingIds.length
       ? supabase.from("weddings").select("id,groom_name,bride_name,venue,starts_at").in("id", weddingIds)
-      : Promise.resolve({ data: [] as any[] }),
+      : Promise.resolve({ data: [] as any[], error: null }),
   ]);
+  if (guestsError || weddingsError) {
+    return NextResponse.json({ error: "Could not load payments. Please try again." }, { status: 500 });
+  }
   const guestById: Record<string, any> = {};
   (guests || []).forEach((g: any) => { guestById[g.id] = g; });
   const weddingById: Record<string, any> = {};

@@ -7,11 +7,15 @@ export const dynamic = "force-dynamic";
 /** Guest view of their own invitation (by secret token). Amount only when open. */
 async function GETHandler(_req: NextRequest, { params }: { params: { token: string } }) {
   const supabase = serviceClient();
-  const { data: guest } = await supabase.from("guests").select("*").or(`token.eq.${params.token.replace(/[^A-Za-z0-9_-]/g, "")},code.eq.${params.token.replace(/[^A-Za-z0-9_-]/g, "").toUpperCase()}`).maybeSingle();
-  if (!guest) return NextResponse.json({ error: "Invitation not found" }, { status: 404 });
+  const key = params.token.replace(/[^A-Za-z0-9_-]/g, "");
+  // Same guests row the claim route writes and Admin/door read — name,
+  // phone, claimed and details_locked come straight from the database.
+  const { data: guest, error: guestError } = await supabase.from("guests").select("*").or(`token.eq.${key},code.eq.${key.toUpperCase()}`).maybeSingle();
+  if (guestError) return NextResponse.json({ error: "Could not load your invitation. Please refresh." }, { status: 500, headers: { "Cache-Control": "no-store" } });
+  if (!guest) return NextResponse.json({ error: "Invitation not found" }, { status: 404, headers: { "Cache-Control": "no-store" } });
 
   const { data: wedding } = await supabase.from("weddings").select("*").eq("id", guest.wedding_id).single();
-  if (!wedding) return NextResponse.json({ error: "Wedding not found" }, { status: 404 });
+  if (!wedding) return NextResponse.json({ error: "Wedding not found" }, { status: 404, headers: { "Cache-Control": "no-store" } });
 
   const open = paymentIsOpen(wedding);
   const { data: payout } = await supabase
@@ -40,7 +44,7 @@ async function GETHandler(_req: NextRequest, { params }: { params: { token: stri
       maps_url: mapsUrl(wedding),
     },
     payout: payout || null,
-  });
+  }, { headers: { "Cache-Control": "no-store" } });
 }
 
 // apiErrorWrapper: every API error is JSON, never an empty 500.

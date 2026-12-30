@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { serviceClient } from "@/lib/supabase";
 import { requireAdmin, isError, audit } from "@/lib/auth";
+import { resolveWeddingGroup } from "@/lib/wedding-group";
 
 export const dynamic = "force-dynamic";
 
@@ -18,11 +19,19 @@ async function POSTHandler(req: NextRequest) {
   if (!b.wedding_id || !code) return NextResponse.json({ error: "Select wedding and scan the code" }, { status: 400 });
 
   const supabase = serviceClient();
-  const { data: guest } = await supabase
+  // The selected wedding may be any duplicate row of it (e.g. a remembered
+  // id), and the guest may have been made under another duplicate row.
+  // Accept any guest whose wedding_id is in the selected group; reject
+  // guests of every other wedding. A failed group read is an honest 500,
+  // never a silent single-row check that would turn real guests away.
+  const group = await resolveWeddingGroup(supabase, String(b.wedding_id), "id,groom_name,bride_name,starts_at");
+  if (!group.ok) return NextResponse.json({ error: group.error }, { status: group.status });
+  const { data: guest, error: guestError } = await supabase
     .from("guests").select("*").or(`code.eq.${code.toUpperCase()},token.eq.${code}`).maybeSingle();
+  if (guestError) return NextResponse.json({ error: "Could not check this invitation. Please try again." }, { status: 500 });
   if (!guest) return NextResponse.json({ error: "Invitation not found" }, { status: 404 });
 
-  if (guest.wedding_id !== b.wedding_id) {
+  if (!group.groupIds.includes(String(guest.wedding_id))) {
     return NextResponse.json(
       { error: "This invitation belongs to a different wedding — not valid at this door.", wrong_wedding: true },
       { status: 403 }
@@ -38,7 +47,7 @@ async function POSTHandler(req: NextRequest) {
       .from("guests")
       .update({ checked_in_at: guest.checked_in_at || new Date().toISOString(), updated_at: new Date().toISOString() })
       .eq("id", guest.id).select().single();
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: "Could not check this guest in. Please try again." }, { status: 500 });
     result = data;
     await audit(guest.wedding_id, admin.email, "door_checkin", guest.name);
   }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { serviceClient } from "@/lib/supabase";
 import { requireAdmin, isError } from "@/lib/auth";
 import { organizerTotals, paymentIsOpen } from "@/lib/utils";
+import { resolveWeddingGroup } from "@/lib/wedding-group";
 
 export const dynamic = "force-dynamic";
 
@@ -11,21 +12,39 @@ async function GETHandler(req: NextRequest, { params }: { params: { id: string }
   if (isError(admin)) return admin;
   const supabase = serviceClient();
 
-  const { data: wedding, error } = await supabase.from("weddings").select("*").eq("id", params.id).single();
-  if (error || !wedding) return NextResponse.json({ error: "Wedding not found" }, { status: 404 });
+  // Duplicate rows of the same wedding (same couple group) can each hold
+  // invitations. The list must show every invitation that exists for this
+  // wedding, whichever row it was made under — de-duplication must never
+  // hide made invitations from Admin. A failed read is an honest 500,
+  // never a silent single-row list.
+  const group = await resolveWeddingGroup(supabase, params.id);
+  if (!group.ok) {
+    return NextResponse.json(
+      { error: group.status === 404 ? "Wedding not found" : "Could not load invitations. Please refresh." },
+      { status: group.status, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+  const wedding = group.wedding;
+  const groupIds = group.groupIds;
 
-  const [{ data: guests }, { data: payouts }, { data: auditLog }] = await Promise.all([
-    supabase.from("guests").select("*").eq("wedding_id", params.id).order("created_at", { ascending: false }),
-    supabase.from("payout_requests").select("*").eq("wedding_id", params.id).order("created_at", { ascending: false }),
-    supabase.from("audit_log").select("*").eq("wedding_id", params.id).order("created_at", { ascending: false }).limit(200),
+  const [{ data: guests, error: guestsError }, { data: payouts, error: payoutsError }, { data: auditLog, error: auditError }] = await Promise.all([
+    supabase.from("guests").select("*").in("wedding_id", groupIds).order("created_at", { ascending: false }),
+    supabase.from("payout_requests").select("*").in("wedding_id", groupIds).order("created_at", { ascending: false }),
+    supabase.from("audit_log").select("*").in("wedding_id", groupIds).order("created_at", { ascending: false }).limit(200),
   ]);
+
+  // A failed read must never render as "no invitations / no names",
+  // "no payments requested", or an empty history.
+  if (guestsError) return NextResponse.json({ error: "Could not load invitations. Please refresh." }, { status: 500, headers: { "Cache-Control": "no-store" } });
+  if (payoutsError) return NextResponse.json({ error: "Could not load payments for this wedding. Please refresh." }, { status: 500, headers: { "Cache-Control": "no-store" } });
+  if (auditError) return NextResponse.json({ error: "Could not load this wedding's history. Please refresh." }, { status: 500, headers: { "Cache-Control": "no-store" } });
 
   const totals = organizerTotals(wedding.amount_per_person_cents, wedding.number_of_people);
   const requestedCents = (payouts || []).filter((p: any) => p.status === "requested").reduce((s: number, p: any) => s + p.amount_cents, 0);
   const paidCents = (payouts || []).filter((p: any) => p.status === "paid").reduce((s: number, p: any) => s + p.amount_cents, 0);
 
   return NextResponse.json({
-    wedding: { ...wedding, payment_open: paymentIsOpen(wedding) },
+    wedding: { ...wedding, payment_open: paymentIsOpen(wedding), duplicate_ids: groupIds },
     guests: guests || [],
     payouts: payouts || [],
     audit: auditLog || [],

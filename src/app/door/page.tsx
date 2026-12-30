@@ -57,8 +57,14 @@ export default function DoorPage() {
         const list = dedupeWeddings(Array.isArray(d.weddings) ? d.weddings : []);
         setWeddings(list);
         const saved = window.localStorage.getItem("door-wedding-id") || "";
+        // A remembered id may be a duplicate row of a wedding now shown
+        // under another row — resolve it to that wedding, don't lose it.
+        const savedRow = list.find((w: any) => String(w.id) === saved)
+          || list.find((w: any) => Array.isArray(w.duplicate_ids) && w.duplicate_ids.map(String).includes(saved));
         const upcoming = list.find((w: any) => (safeTime(w.starts_at) ?? 0) > Date.now());
-        setSelected(list.some((w: any) => w.id === saved) ? saved : (upcoming?.id || list[0]?.id || ""));
+        const initial = savedRow ? String(savedRow.id) : (upcoming?.id || list[0]?.id || "");
+        if (initial) window.localStorage.setItem("door-wedding-id", initial);
+        setSelected(initial);
       } catch {
         setWeddingsError("Could not load weddings — check your connection and refresh.");
       }

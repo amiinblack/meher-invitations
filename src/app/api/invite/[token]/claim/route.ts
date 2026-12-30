@@ -5,63 +5,115 @@ import { normalizeSomaliPhone } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
+const NO_STORE = { "Cache-Control": "no-store" };
+const NOT_SAVED = "Not saved — please tap Save again. If it keeps failing, contact the organizer.";
+
 /**
  * Guest fills name + phone (+ optional own photo) once, then locked.
  * Guest photo/phone are stored for Admin and NEVER rendered into the
  * invitation photo or bottom strip — name only.
+ *
+ * Persistence contract: success is returned ONLY after the guests row is
+ * re-read from Supabase and the stored name/phone/claimed/details_locked
+ * match what was submitted. Any mismatch is an honest "not saved" error,
+ * never a success the database cannot back up on refresh.
  */
 async function POSTHandler(req: NextRequest, { params }: { params: { token: string } }) {
   const b = await req.json().catch(() => ({}));
   const supabase = serviceClient();
-  const { data: guest } = await supabase.from("guests").select("*").or(`token.eq.${params.token.replace(/[^A-Za-z0-9_-]/g, "")},code.eq.${params.token.replace(/[^A-Za-z0-9_-]/g, "").toUpperCase()}`).maybeSingle();
-  if (!guest) return NextResponse.json({ error: "Invitation not found" }, { status: 404 });
+  const key = params.token.replace(/[^A-Za-z0-9_-]/g, "");
+  const { data: guest, error: guestError } = await supabase
+    .from("guests").select("*")
+    .or(`token.eq.${key},code.eq.${key.toUpperCase()}`)
+    .maybeSingle();
+  if (guestError) return NextResponse.json({ error: NOT_SAVED }, { status: 500, headers: NO_STORE });
+  if (!guest) return NextResponse.json({ error: "Invitation not found" }, { status: 404, headers: NO_STORE });
 
-  const { data: wedding } = await supabase.from("weddings").select("*").eq("id", guest.wedding_id).single();
+  const { data: wedding, error: weddingError } = await supabase
+    .from("weddings").select("*").eq("id", guest.wedding_id).single();
+  if (weddingError || !wedding) return NextResponse.json({ error: NOT_SAVED }, { status: 500, headers: NO_STORE });
+
   const LOCKED_LINE = "Your name and number are saved. Contact the organizer if something is wrong.";
   const locked =
-    guest.details_locked ||
+    guest.details_locked === true ||
     !!guest.checked_in_at ||
-    (wedding?.edit_lock_at && new Date(wedding.edit_lock_at).getTime() <= Date.now());
+    (wedding.edit_lock_at && new Date(wedding.edit_lock_at).getTime() <= Date.now());
   // Once saved, name + phone are locked: direct API calls are rejected too.
   // (Admin "Unlock" clears details_locked — that is the correction path,
   // and the next save locks again.)
-  if (locked) return NextResponse.json({ error: LOCKED_LINE }, { status: 403 });
+  if (locked) return NextResponse.json({ error: LOCKED_LINE }, { status: 403, headers: NO_STORE });
 
   const name = String(b.name || "").trim().slice(0, 120);
   const phone = normalizeSomaliPhone(String(b.phone || ""));
-  if (!name) return NextResponse.json({ error: "Enter your name" }, { status: 400 });
-  if (!phone) return NextResponse.json({ error: "Enter a valid Somali phone number" }, { status: 400 });
+  if (!name) return NextResponse.json({ error: "Not saved — enter your name, then tap Save again." }, { status: 400, headers: NO_STORE });
+  if (!phone) return NextResponse.json({ error: "Not saved — enter a valid Somali phone number (for example +252 61 000 0000), then tap Save again." }, { status: 400, headers: NO_STORE });
 
   // Admin pre-filled name/phone at creation: the guest may confirm the
   // same details, but a different person cannot overwrite them.
   if (!guest.claimed && guest.name && name.toLowerCase() !== String(guest.name).trim().toLowerCase()) {
-    return NextResponse.json({ error: LOCKED_LINE }, { status: 403 });
+    return NextResponse.json({ error: LOCKED_LINE }, { status: 403, headers: NO_STORE });
   }
   if (!guest.claimed && guest.phone && phone !== normalizeSomaliPhone(String(guest.phone))) {
-    return NextResponse.json({ error: LOCKED_LINE }, { status: 403 });
+    return NextResponse.json({ error: LOCKED_LINE }, { status: 403, headers: NO_STORE });
   }
+
+  const finalName = !guest.claimed && guest.name ? String(guest.name).trim() : name;
+  const finalPhone = !guest.claimed && guest.phone ? normalizeSomaliPhone(String(guest.phone)) : phone;
 
   // Conditional update: only while still unlocked, so two simultaneous
   // claims cannot both win — the second gets the locked line.
+  // NULL-safe: rows created before details_locked existed may hold NULL,
+  // and `.eq("details_locked", false)` would silently match zero rows,
+  // making a save look done in-session but vanish on refresh.
   const { data, error } = await supabase
     .from("guests")
     .update({
-      name: !guest.claimed && guest.name ? guest.name : name,
-      phone: !guest.claimed && guest.phone ? normalizeSomaliPhone(String(guest.phone)) : phone,
+      name: finalName,
+      phone: finalPhone,
       claimed: true, details_locked: true,
       photo_url: b.photo_url || guest.photo_url || null,
       party_size: Math.min(20, Math.max(1, Math.round(Number(b.party_size ?? guest.party_size ?? 1)))),
       updated_at: new Date().toISOString(),
     })
-    .eq("id", guest.id).eq("details_locked", false).select().maybeSingle();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  if (!data) return NextResponse.json({ error: LOCKED_LINE }, { status: 403 });
-  await audit(guest.wedding_id, "guest", "invitation_claimed", name);
-  return NextResponse.json({ guest: { id: data.id, name: data.name, phone: data.phone, code: data.code, claimed: true, edit_locked: true } });
+    .eq("id", guest.id)
+    .or("details_locked.eq.false,details_locked.is.null")
+    .select().maybeSingle();
+  if (error) return NextResponse.json({ error: NOT_SAVED }, { status: 500, headers: NO_STORE });
+  if (!data) return NextResponse.json({ error: LOCKED_LINE }, { status: 403, headers: NO_STORE });
+
+  // Proof path: re-read the row fresh from the database and compare.
+  // Success below is built from this stored row, never from the request.
+  const { data: stored, error: readError } = await supabase
+    .from("guests")
+    .select("id,name,phone,code,claimed,details_locked,wedding_id")
+    .eq("id", guest.id)
+    .single();
+  if (
+    readError || !stored ||
+    stored.wedding_id !== guest.wedding_id ||
+    String(stored.name || "").trim() !== finalName ||
+    normalizeSomaliPhone(String(stored.phone || "")) !== finalPhone ||
+    stored.claimed !== true ||
+    stored.details_locked !== true
+  ) {
+    return NextResponse.json({ error: NOT_SAVED }, { status: 500, headers: NO_STORE });
+  }
+
+  await audit(guest.wedding_id, "guest", "invitation_claimed", stored.name);
+  return NextResponse.json(
+    {
+      saved: true,
+      guest: {
+        id: stored.id, name: stored.name, phone: stored.phone, code: stored.code,
+        claimed: true, edit_locked: true,
+      },
+    },
+    { headers: NO_STORE }
+  );
 }
 
 // apiErrorWrapper: every API error is JSON, never an empty 500.
 export async function POST(...args: any[]) {
   try { return await (POSTHandler as any)(...args); }
-  catch (e) { console.error("POST src/app/api/invite/[token]/claim/route.ts failed", e); return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 }); }
+  catch (e) { console.error("POST src/app/api/invite/[token]/claim/route.ts failed", e); return NextResponse.json({ error: "Not saved — please tap Save again." }, { status: 500 }); }
 }

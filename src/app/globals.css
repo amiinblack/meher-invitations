@@ -748,3 +748,6 @@ input[readonly] { background: var(--pale-2); color: var(--muted); }
   .row-leaving { transition: none !important; }
   .nav-pill, .admin-wedding-card::before { transition: none !important; }
 }
+
+/* Just-made invitation rows: unmistakable in the Invitations made list */
+.row-new { background: var(--pale-2); box-shadow: 0 0 0 2px var(--green) inset; padding-inline: 12px; }

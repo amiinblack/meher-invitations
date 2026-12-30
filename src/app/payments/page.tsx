@@ -96,7 +96,13 @@ export default function PaymentsPage() {
         const list = dedupeWeddings(Array.isArray(d.weddings) ? d.weddings : []);
         setWeddings(list);
         const saved = window.localStorage.getItem("payments-wedding-id") || "all";
-        const initial = saved === "all" || list.some((w: any) => w.id === saved) ? saved : "all";
+        // A remembered id may be a duplicate row of a wedding now shown
+        // under another row — resolve it to that wedding, don't lose it.
+        const savedRow = saved === "all" ? null
+          : list.find((w: any) => String(w.id) === saved)
+            || list.find((w: any) => Array.isArray(w.duplicate_ids) && w.duplicate_ids.map(String).includes(saved));
+        const initial = saved === "all" ? "all" : savedRow ? String(savedRow.id) : "all";
+        window.localStorage.setItem("payments-wedding-id", initial);
         selectedRef.current = initial;
         setSelected(initial);
       } catch {

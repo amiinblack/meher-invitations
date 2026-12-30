@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { serviceClient } from "@/lib/supabase";
 import { requireAdmin, isError, audit } from "@/lib/auth";
 import { makeToken, makeCode, normalizeSomaliPhone } from "@/lib/utils";
+import { resolveWeddingGroup } from "@/lib/wedding-group";
 
 export const dynamic = "force-dynamic";
 
@@ -13,11 +14,26 @@ async function POSTHandler(req: NextRequest, { params }: { params: { id: string 
   const count = Math.min(200, Math.max(1, Math.round(Number(b.count ?? 1))));
   const supabase = serviceClient();
 
-  const { data: wedding } = await supabase.from("weddings").select("id,guest_limit").eq("id", params.id).single();
-  if (!wedding) return NextResponse.json({ error: "Wedding not found" }, { status: 404 });
-
-  const { count: existing } = await supabase
-    .from("guests").select("id", { count: "exact", head: true }).eq("wedding_id", params.id);
+  // Guest limit counts invitations across duplicate rows of this wedding,
+  // matching the aggregated Admin list. If the wedding/group/count cannot
+  // be read, STOP with an honest "not saved" — never fall back to a
+  // single-row count, which would silently bypass the guest limit.
+  const group = await resolveWeddingGroup(supabase, params.id, "id,guest_limit,groom_name,bride_name,starts_at");
+  if (!group.ok) {
+    return NextResponse.json(
+      { error: group.status === 404 ? "Wedding not found" : "Invitations were not saved — could not check this wedding. Please try again.", saved: 0, requested: count },
+      { status: group.status }
+    );
+  }
+  const wedding = group.wedding;
+  const { count: existing, error: countError } = await supabase
+    .from("guests").select("id", { count: "exact", head: true }).in("wedding_id", group.groupIds);
+  if (countError || existing === null) {
+    return NextResponse.json(
+      { error: "Invitations were not saved — could not count the invitations already made. Please try again.", saved: 0, requested: count },
+      { status: 500 }
+    );
+  }
   if (wedding.guest_limit > 0 && (existing || 0) + count > wedding.guest_limit) {
     return NextResponse.json(
       {
