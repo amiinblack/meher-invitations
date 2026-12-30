@@ -6,7 +6,7 @@ import { makeToken, makeCode, normalizeSomaliPhone } from "@/lib/utils";
 export const dynamic = "force-dynamic";
 
 /** Admin: make guest invitations for this wedding — named, or blank tokens. */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+async function POSTHandler(req: NextRequest, { params }: { params: { id: string } }) {
   const admin = await requireAdmin(req);
   if (isError(admin)) return admin;
   const b = await req.json().catch(() => ({}));
@@ -43,4 +43,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   await audit(params.id, admin.email, "invitations_created", `${count} invitation(s)`);
   return NextResponse.json({ guests: data });
+}
+
+// apiErrorWrapper: every API error is JSON, never an empty 500.
+export async function POST(...args: any[]) {
+  try { return await (POSTHandler as any)(...args); }
+  catch (e) { console.error("POST src/app/api/admin/weddings/[id]/guests/route.ts failed", e); return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 }); }
 }

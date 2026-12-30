@@ -5,7 +5,7 @@ import { requireAdmin, isError, audit } from "@/lib/auth";
 export const dynamic = "force-dynamic";
 
 /** Admin: apply an order — creates a NEW separate wedding, never overwrites. */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+async function POSTHandler(req: NextRequest, { params }: { params: { id: string } }) {
   const admin = await requireAdmin(req);
   if (isError(admin)) return admin;
   const supabase = serviceClient();
@@ -47,7 +47,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 }
 
 /** Admin: move order status / delete. */
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+async function PATCHHandler(req: NextRequest, { params }: { params: { id: string } }) {
   const admin = await requireAdmin(req);
   if (isError(admin)) return admin;
   const b = await req.json().catch(() => ({}));
@@ -61,11 +61,25 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   return NextResponse.json({ order: data });
 }
 
-export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+async function DELETEHandler(req: NextRequest, { params }: { params: { id: string } }) {
   const admin = await requireAdmin(req);
   if (isError(admin)) return admin;
   const supabase = serviceClient();
   const { error } = await supabase.from("meher_orders").delete().eq("id", params.id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ ok: true });
+}
+
+// apiErrorWrapper: every API error is JSON, never an empty 500.
+export async function POST(...args: any[]) {
+  try { return await (POSTHandler as any)(...args); }
+  catch (e) { console.error("POST src/app/api/admin/orders/[id]/apply/route.ts failed", e); return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 }); }
+}
+export async function PATCH(...args: any[]) {
+  try { return await (PATCHHandler as any)(...args); }
+  catch (e) { console.error("PATCH src/app/api/admin/orders/[id]/apply/route.ts failed", e); return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 }); }
+}
+export async function DELETE(...args: any[]) {
+  try { return await (DELETEHandler as any)(...args); }
+  catch (e) { console.error("DELETE src/app/api/admin/orders/[id]/apply/route.ts failed", e); return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 }); }
 }

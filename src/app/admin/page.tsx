@@ -1,18 +1,31 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import QRCode from "qrcode";
 import { browserClient } from "@/lib/supabase";
+import { downloadInvitationPhoto } from "@/lib/invitation-photo";
+import { PERMANENT_WEDDINGS, coupleKey, dedupeWeddings, weddingPhoto, fmtDateSafe, safeTime } from "@/lib/wedding-shared";
 
 
-const PERMANENT: any[] = [
-  { id: "perm-nafisa-sultan", permanent: true, groom_name: "Sultan", bride_name: "Nafisa", starts_at: "2026-08-14T16:00:00", venue: "Safaari Grand Wedding Hall", location_text: "Maka Al-Mukarama Road, Mogadishu", design_photo_url: "/designs/design-1-nafisa-sultan.webp", design_style: "Maroon", amount_per_person_cents: 2000, number_of_people: 100, guest_limit: 100, edit_lock_at: "2026-08-13T16:00:00", money_hidden: true, payment_open: false, route_explanation: "Safaari Grand Wedding Hall is on Maka Al-Mukarama Road in central Mogadishu." },
-  { id: "perm-hodan-ahmed", permanent: true, groom_name: "Ahmed", bride_name: "Hodan", starts_at: "2026-08-22T16:00:00", venue: "Jazeera Palace Hotel", location_text: "Airport Road, Mogadishu", design_photo_url: "/designs/design-2-hodan-ahmed.webp", design_style: "Ivory Gold", amount_per_person_cents: 2000, number_of_people: 100, guest_limit: 100, edit_lock_at: "2026-08-21T16:00:00", money_hidden: true, payment_open: false, route_explanation: "Jazeera Palace Hotel is on Airport Road, Mogadishu, near Aden Adde International Airport." },
-  { id: "perm-fadumo-yusuf", permanent: true, groom_name: "Yusuf", bride_name: "Fadumo", starts_at: "2026-09-04T16:00:00", venue: "Decale Hotel", location_text: "Airport Road, Mogadishu", design_photo_url: "/designs/design-3-fadumo-yusuf.webp", design_style: "Blush Rose", amount_per_person_cents: 2000, number_of_people: 100, guest_limit: 100, edit_lock_at: "2026-09-03T16:00:00", money_hidden: true, payment_open: false, route_explanation: "Decale Hotel is on Airport Road in Mogadishu." },
-  { id: "perm-amina-khalid", permanent: true, groom_name: "Khalid", bride_name: "Amina", starts_at: "2026-09-12T16:00:00", venue: "SYL Hotel", location_text: "Airport Road, Mogadishu", design_photo_url: "/designs/design-4-amina-khalid.webp", design_style: "Midnight", amount_per_person_cents: 2000, number_of_people: 100, guest_limit: 100, edit_lock_at: "2026-09-11T16:00:00", money_hidden: true, payment_open: false, route_explanation: "SYL Hotel is on Airport Road in Mogadishu." },
-];
+const PERMANENT: any[] = PERMANENT_WEDDINGS.map((w) => ({
+  ...w,
+  id: `perm-${w.id}`,
+  permanent: true,
+  amount_per_person_cents: 2000,
+  number_of_people: 100,
+  guest_limit: 100,
+  edit_lock_at: null,
+  money_hidden: true,
+  payment_open: false,
+}));
 
 function fmtDT(iso: any) {
-  if (!iso) return "Not set";
-  return new Date(iso).toLocaleString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit" });
+  if (!iso || safeTime(iso) === null) return "Not set";
+  return fmtDateSafe(iso);
+}
+function isoOrNull(v: any) {
+  if (!v) return null;
+  const t = new Date(v).getTime();
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
 }
 function money(cents: any) { return `$${((Number(cents) || 0) / 100).toLocaleString()}`; }
 
@@ -37,50 +50,74 @@ export default function AdminPage() {
   const [payMsg, setPayMsg] = useState("");
   const [scheduleAt, setScheduleAt] = useState("");
   const [editForm, setEditForm] = useState<any>(null);
+  // Each guest's own private two scans, generated from their unique token —
+  // the same URLs the guest invite page encodes.
+  const [qrMap, setQrMap] = useState<Record<string, { door: string; pay: string }>>({});
+  const [enlargedQr, setEnlargedQr] = useState<any>(null);
 
   const authHeaders = useCallback(() => ({
     "Content-Type": "application/json",
     Authorization: `Bearer ${session?.access_token || ""}`,
   }), [session]);
 
+  const [authError, setAuthError] = useState("");
   useEffect(() => {
     const supabase = browserClient();
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    if (!supabase) { setAuthError("Sign-in is not available right now. Please refresh and try again."); return; }
+    supabase.auth.getSession()
+      .then(({ data }) => setSession(data.session))
+      .catch(() => setAuthError("Could not check sign-in. Please refresh and try again."));
     const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
     return () => sub.subscription.unsubscribe();
   }, []);
 
   const loadWeddings = useCallback(async () => {
-    const r = await fetch("/api/weddings");
-    const d = await r.json();
-    setWeddings(d.weddings || []);
-    setWeddingsLoaded(true);
-    if (session) {
-      const entries = await Promise.all((d.weddings || []).map(async (x: any) => {
-        try {
-          const rr = await fetch(`/api/admin/weddings/${x.id}`, { headers: { Authorization: `Bearer ${session.access_token}` } });
-          const dd = await rr.json();
-          return [x.id, (dd.guests || []).length] as const;
-        } catch { return [x.id, 0] as const; }
-      }));
-      setCounts(Object.fromEntries(entries));
+    try {
+      const r = await fetch("/api/weddings");
+      const d = await r.json().catch(() => ({}));
+      if (d.error) { setMsg(`Could not load weddings: ${d.error}`); setWeddings([]); setWeddingsLoaded(true); return; }
+      const list = dedupeWeddings(Array.isArray(d.weddings) ? d.weddings : []);
+      setWeddings(list);
+      setWeddingsLoaded(true);
+      if (session) {
+        const entries = await Promise.all(list.map(async (x: any) => {
+          try {
+            const rr = await fetch(`/api/admin/weddings/${x.id}`, { headers: { Authorization: `Bearer ${session.access_token}` } });
+            const dd = await rr.json().catch(() => ({}));
+            return [x.id, (dd.guests || []).length] as const;
+          } catch { return [x.id, 0] as const; }
+        }));
+        setCounts(Object.fromEntries(entries));
+      }
+      if (!selected && list[0]?.id) setSelected(String(list[0].id));
+    } catch {
+      setMsg("Could not load weddings — check your connection and refresh.");
+      setWeddingsLoaded(true);
     }
-    if (!selected && d.weddings?.[0]) setSelected(d.weddings[0].id);
   }, [selected, session]);
 
   const loadDetail = useCallback(async () => {
     if (!selected || !session) return;
-    const r = await fetch(`/api/admin/weddings/${selected}`, { headers: authHeaders() });
-    const d = await r.json().catch(() => ({}));
-    if (d.error) { setMsg(`Could not load this wedding: ${d.error}`); setDetail(null); }
-    else { setDetail(d); setEditForm(null); }
+    try {
+      const r = await fetch(`/api/admin/weddings/${selected}`, { headers: authHeaders() });
+      const d = await r.json().catch(() => ({}));
+      if (d.error) { setMsg(`Could not load this wedding: ${d.error}`); setDetail(null); }
+      else { setDetail(d); setEditForm(null); }
+    } catch {
+      setMsg("Could not load this wedding — check your connection and try again.");
+    }
   }, [selected, session, authHeaders]);
 
   const loadOrders = useCallback(async () => {
     if (!session) return;
-    const r = await fetch("/api/orders", { headers: authHeaders() });
-    const d = await r.json();
-    setOrders(d.orders || []);
+    try {
+      const r = await fetch("/api/orders", { headers: authHeaders() });
+      const d = await r.json().catch(() => ({}));
+      if (d.error) setMsg(`Could not load orders: ${d.error}`);
+      else setOrders(Array.isArray(d.orders) ? d.orders : []);
+    } catch {
+      setMsg("Could not load orders — check your connection and try again.");
+    }
   }, [session, authHeaders]);
 
   useEffect(() => { if (session) { loadWeddings(); loadOrders(); } }, [session]); // eslint-disable-line
@@ -91,17 +128,46 @@ export default function AdminPage() {
     }
   }, [detail?.wedding?.id]); // eslint-disable-line
 
+  // Generate each guest's private Door + Get paid scans from their own token.
+  useEffect(() => {
+    const guests: any[] = detail?.guests || [];
+    const missing = guests.filter((g) => g.token && !qrMap[g.token]);
+    if (!missing.length) return;
+    let cancelled = false;
+    (async () => {
+      const entries: Record<string, { door: string; pay: string }> = {};
+      for (const g of missing) {
+        const url = `${window.location.origin}/invite/${g.token}`;
+        try {
+          entries[g.token] = {
+            door: await QRCode.toDataURL(url, { width: 320, margin: 1 }),
+            pay: await QRCode.toDataURL(`${url}#get-paid`, { width: 320, margin: 1 }),
+          };
+        } catch { /* row shows a placeholder until scans are ready */ }
+      }
+      if (!cancelled && Object.keys(entries).length) {
+        setQrMap((prev) => ({ ...prev, ...entries }));
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [detail?.guests]); // eslint-disable-line
+
   async function signIn() {
     const supabase = browserClient();
-    await supabase.auth.signInWithOAuth({
+    if (!supabase) { setAuthError("Sign-in is not available right now. Please refresh and try again."); return; }
+    try {
+      await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: `${window.location.origin}/admin` },
-    });
+        options: { redirectTo: `${window.location.origin}/admin` },
+      });
+    } catch {
+      setAuthError("Could not open Google sign-in. Please try again.");
+    }
   }
 
   async function signOut() {
     const supabase = browserClient();
-    await supabase.auth.signOut();
+    try { await supabase?.auth.signOut(); } catch { /* still leave cleanly */ }
     setSession(null);
     setWeddings([]); setOrders([]); setDetail(null); setSelected("");
     window.location.href = "/";
@@ -132,7 +198,7 @@ export default function AdminPage() {
     e.preventDefault();
     const d = await api("/api/weddings", "POST", {
       ...newWedding,
-      starts_at: newWedding.starts_at ? new Date(newWedding.starts_at).toISOString() : null,
+      starts_at: isoOrNull(newWedding.starts_at),
       amount_per_person_cents: Math.round((Number(newWedding.amount) || 0) * 100),
       number_of_people: Number(newWedding.people) || 0,
       guest_limit: Number(newWedding.guest_limit) || 0,
@@ -144,18 +210,22 @@ export default function AdminPage() {
   }
 
   async function upload(bucket: string, file: File, field: string) {
-    const fd = new FormData();
-    fd.append("file", file); fd.append("bucket", bucket);
-    const r = await fetch("/api/upload", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${session?.access_token || ""}` },
-      body: fd,
-    });
-    const d = await r.json();
-    if (d.url) {
-      await api(`/api/weddings/${selected}`, "PATCH", { [field]: d.url });
-      setMsg("Photo saved."); loadDetail(); loadWeddings();
-    } else setMsg(d.error || "Upload failed");
+    try {
+      const fd = new FormData();
+      fd.append("file", file); fd.append("bucket", bucket);
+      const r = await fetch("/api/upload", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session?.access_token || ""}` },
+        body: fd,
+      });
+      const d = await r.json().catch(() => ({}));
+      if (d.url) {
+        await api(`/api/weddings/${selected}`, "PATCH", { [field]: d.url });
+        setMsg("Photo saved."); loadDetail(); loadWeddings();
+      } else setMsg(d.error || "Upload failed — please try again.");
+    } catch {
+      setMsg("Upload failed — check your connection and try again.");
+    }
   }
 
   async function makeGuests(e: any) {
@@ -172,16 +242,22 @@ export default function AdminPage() {
 
   async function door(checkin: boolean) {
     const d = await api("/api/door", "POST", { wedding_id: selected, code: doorCode.trim(), checkin });
-    setDoorResult(d.error || `${d.guest.name} — party of ${d.guest.party_size}${d.guest.checked_in_at ? " · checked in" : ""}`);
+    setDoorResult(d.error || (d.guest ? `${d.guest.name} — party of ${d.guest.party_size}${d.guest.checked_in_at ? " · checked in" : ""}` : "Invitation not found. Check the code and try again."));
     if (!d.error) loadDetail();
   }
 
   async function downloadCsv(type: string) {
-    const r = await fetch(`/api/admin/weddings/${selected}/export?type=${type}`, { headers: authHeaders() });
-    if (!r.ok) { const d = await r.json().catch(() => ({})); setMsg(d.error || "CSV download failed"); return; }
-    const blob = await r.blob();
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = `${type}.csv`; a.click();
+    try {
+      const r = await fetch(`/api/admin/weddings/${selected}/export?type=${type}`, { headers: authHeaders() });
+      if (!r.ok) { const d = await r.json().catch(() => ({})); setMsg(d.error || "CSV download failed — please try again."); return; }
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = `${type}.csv`; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    } catch {
+      setMsg("CSV download failed — check your connection and try again.");
+    }
   }
 
   if (!session) {
@@ -189,6 +265,7 @@ export default function AdminPage() {
       <main className="wrap center">
         <section className="page-head"><p className="eyebrow">Admin</p><h1>Admin <em>sign in</em></h1>
         <p className="muted">Sign in with Google. Only approved admin emails can manage weddings.</p>
+        {authError && <p className="error" role="alert">{authError}</p>}
         <p><button className="btn" onClick={signIn}>Sign in with Google</button></p></section>
       </main>
     );
@@ -228,7 +305,7 @@ export default function AdminPage() {
     return `${window.location.origin}/invite/${g.token}`;
   }
   function whatsappLink(g: any) {
-    const date = w ? new Date(w.starts_at).toLocaleString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+    const date = w ? fmtDT(w.starts_at) : "";
     const text =
       `Assalamu alaikum${g.name ? " " + g.name : ""}! You are invited to the meher of ${w?.groom_name} & ${w?.bride_name} on ${date} at ${w?.venue || w?.location_text || ""}. ` +
       `Your personal invitation is here: ${inviteLink(g)} — open it to see your invitation photo, fill in your details, and keep your door pass safe. We look forward to welcoming you.`;
@@ -237,9 +314,39 @@ export default function AdminPage() {
       ? `https://wa.me/${digits}?text=${encodeURIComponent(text)}`
       : `https://wa.me/?text=${encodeURIComponent(text)}`;
   }
-  function copyLink(g: any) {
-    navigator.clipboard?.writeText(inviteLink(g));
-    setMsg(`Invitation link copied${g.name ? " for " + g.name : ""}.`);
+  async function copyLink(g: any) {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("no clipboard");
+      await navigator.clipboard.writeText(inviteLink(g));
+      setMsg(`Invitation link copied${g.name ? " for " + g.name : ""}.`);
+    } catch {
+      setMsg("Could not copy automatically — press and hold the link above to copy it.");
+    }
+  }
+  async function downloadGuestPhoto(g: any) {
+    if (!w) return;
+    try {
+      const url = inviteLink(g);
+      const scans = qrMap[g.token] || {
+        door: await QRCode.toDataURL(url, { width: 320, margin: 1 }).catch(() => ""),
+        pay: await QRCode.toDataURL(`${url}#get-paid`, { width: 320, margin: 1 }).catch(() => ""),
+      };
+      await downloadInvitationPhoto({
+        designPhotoUrl: weddingPhoto(w),
+        groomName: w.groom_name,
+        brideName: w.bride_name,
+        startsAt: w.starts_at,
+        venue: w.venue,
+        dearName: g.claimed && g.name ? `Dear ${g.name}` : "Dear your name, you're invited",
+        doorQr: scans.door,
+        payQr: scans.pay,
+        paymentOpen: w.payment_open,
+        filename: `meher-invitation-${g.code || g.token}.png`,
+      });
+      setMsg(`Invitation photo downloaded${g.name ? " for " + g.name : ""} — with their own two private scans.`);
+    } catch (e: any) {
+      setMsg(e?.message || "Could not download the invitation photo. Please try again.");
+    }
   }
   async function guestAction(g: any, action: string) {
     const d = await api(`/api/admin/guests/${g.id}`, "POST", { action });
@@ -253,17 +360,19 @@ export default function AdminPage() {
   }
   async function deleteGuest(g: any) {
     if (!window.confirm(`Delete this invitation${g.name ? " for " + g.name : ""}? The link will stop working.`)) return;
-    const r = await fetch(`/api/admin/guests/${g.id}`, { method: "DELETE", headers: authHeaders() });
-    const d = await r.json().catch(() => ({}));
-    if (d.error) setMsg(d.error); else { setMsg("Invitation deleted."); loadDetail(); }
+    try {
+      const r = await fetch(`/api/admin/guests/${g.id}`, { method: "DELETE", headers: authHeaders() });
+      const d = await r.json().catch(() => ({}));
+      if (d.error) setMsg(d.error); else { setMsg("Invitation deleted."); loadDetail(); }
+    } catch {
+      setMsg("Could not delete — check your connection and try again.");
+    }
   }
 
-  const wkey = (x: any) => `${String(x.groom_name).trim().toLowerCase()}&${String(x.bride_name).trim().toLowerCase()}`;
-  const seenCards = new Set<string>();
-  const dbWeddings = weddings.filter((x) => { const k = `${wkey(x)}|${new Date(x.starts_at).getTime()}`; if (seenCards.has(k)) return false; seenCards.add(k); return true; });
-  const dbNames = new Set(dbWeddings.map(wkey));
-  const permanentShown = PERMANENT.filter((x) => !dbNames.has(wkey(x)));
-  const allCards = [...dbWeddings, ...permanentShown].sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime());
+  const dbWeddings = dedupeWeddings(weddings);
+  const dbNames = new Set(dbWeddings.map(coupleKey));
+  const permanentShown = PERMANENT.filter((x) => !dbNames.has(coupleKey(x)));
+  const allCards = dedupeWeddings([...dbWeddings, ...permanentShown]);
 
   function openWedding(x: any) {
     setViewed(x);
@@ -293,7 +402,11 @@ export default function AdminPage() {
     <main className="wrap">
       <section className="page-head"><p className="eyebrow">Admin</p><h1>Your <em>weddings</em></h1>
       <p className="muted">{session.user?.email} · each wedding managed separately</p>
-      <p><button className="btn secondary" onClick={signOut}>Sign out</button></p></section>
+      <p>
+        <a className="btn btn-ghost btn-small" href="/door">Door page</a>{" "}
+        <a className="btn btn-ghost btn-small" href="/payments">Payments page — who is waiting</a>{" "}
+        <button className="btn btn-ghost btn-small" onClick={signOut}>Sign out</button>
+      </p></section>
       {msg && <p className="admin-msg" role="status">{msg}</p>}
 
 
@@ -305,9 +418,9 @@ export default function AdminPage() {
               onClick={() => openWedding(x)} role="button" tabIndex={0}
               aria-label={`See details for ${x.bride_name} and ${x.groom_name}`}
               onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openWedding(x); } }}>
-              {(x.design_photo_url || x.couple_photo_url)
-                ? <img src={x.design_photo_url || x.couple_photo_url} alt={`${x.bride_name} and ${x.groom_name}`} />
-                : <img src="/designs/design-1-nafisa-sultan.webp" alt={`${x.bride_name} and ${x.groom_name}`} />}
+              {weddingPhoto(x)
+                ? <img src={weddingPhoto(x) as string} alt={`${x.bride_name} and ${x.groom_name}`} />
+                : <div className="awc-no-photo" aria-hidden="true">{String(x.bride_name || "?").charAt(0)} &amp; {String(x.groom_name || "?").charAt(0)}</div>}
               <div className="awc-body">
                 <b>{x.bride_name} &amp; {x.groom_name}</b>
                 <span className="muted">{fmtDT(x.starts_at)}</span>
@@ -322,8 +435,8 @@ export default function AdminPage() {
       {vd && (
         <section className="card" id="wedding-details" aria-label="Wedding details">
           <h3>{vd.bride_name} &amp; {vd.groom_name} — wedding details</h3>
-          {(vd.design_photo_url || vd.couple_photo_url) && (
-            <img className="details-photo" src={vd.design_photo_url || vd.couple_photo_url} alt={`${vd.bride_name} and ${vd.groom_name}`} />
+          {weddingPhoto(vd) && (
+            <img className="details-photo" src={weddingPhoto(vd) as string} alt={`${vd.bride_name} and ${vd.groom_name}`} />
           )}
           <table><tbody>
             <tr><td>Couple</td><td>{vd.bride_name} &amp; {vd.groom_name}</td></tr>
@@ -346,7 +459,7 @@ export default function AdminPage() {
           {vd.permanent ? (
             <p className="center"><button className="btn" onClick={() => prefillFrom(vd)}>Create this wedding to manage guests</button></p>
           ) : (
-            <p className="muted center">Guest list, Add invitations and WhatsApp sending for this wedding are below.</p>
+            <p className="muted center">Add invitations below — then every guest&apos;s link, photo and two private scans appear in <b>Invitations made</b>, ready for WhatsApp.</p>
           )}
         </section>
       )}
@@ -368,7 +481,7 @@ export default function AdminPage() {
           <select value={selected} onChange={(e) => { setSelected(e.target.value); setNewInvites([]); }}>
             {dbWeddings.map((x) => (
               <option key={x.id} value={x.id}>
-                {x.groom_name} &amp; {x.bride_name} — {new Date(x.starts_at).toLocaleDateString("en-GB")}
+                {x.groom_name} &amp; {x.bride_name} — {fmtDateSafe(x.starts_at, { day: "numeric", month: "long", year: "numeric" })}
               </option>
             ))}
           </select>
@@ -451,9 +564,146 @@ export default function AdminPage() {
             )}
           </section>
 
+          <section className="card" id="invitations-made">
+            <h3>Invitations made ({allGuests.length}) — {stats.claimed} filled · {stats.notFilled} not filled yet</h3>
+            <p className="muted">
+              Every guest you gave a link to, for {w.bride_name} &amp; {w.groom_name}. Each invitation has its
+              own private link, its own photo, and its own two private scans — 1 · Door and 2 · Get paid.
+              Tap a scan to see it big. These links are private: only you see this list.
+            </p>
+            <p>
+              <button className="btn btn-ghost btn-small" onClick={() => downloadCsv("guests")}>Guests CSV</button>{" "}
+              <button className="btn btn-ghost btn-small" onClick={() => downloadCsv("payouts")}>Payments CSV</button>
+            </p>
+            <div className="grid2">
+              <input placeholder="Search name, phone, code" value={search} onChange={(e) => setSearch(e.target.value)} />
+              <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+                <option value="all">All guests</option>
+                <option value="filled">Filled details</option>
+                <option value="notfilled">Not filled yet</option>
+                <option value="checked">Checked in</option>
+                <option value="notchecked">Not checked in</option>
+                <option value="waiting">Waiting to be paid</option>
+                <option value="paid">Paid</option>
+              </select>
+            </div>
+            {allGuests.length > 0 && (
+              <p>
+                <button className="btn btn-ghost btn-small" onClick={() => bulkGuestAction("lock")}>Lock all details</button>{" "}
+                <button className="btn btn-ghost btn-small" onClick={() => bulkGuestAction("unlock")}>Unlock all details</button>
+              </p>
+            )}
+            {allGuests.length === 0 && (
+              <p className="muted center">
+                No invitations yet for this wedding. Add your first invitations above, then send each guest their link on WhatsApp.
+              </p>
+            )}
+            {allGuests.length > 0 && guests.length === 0 && (
+              <p className="muted center">
+                No invitations match.{" "}
+                <button className="btn btn-ghost btn-small" onClick={() => { setSearch(""); setFilter("all"); }}>Clear search</button>
+              </p>
+            )}
+            {guests.map((g: any) => {
+              const p = payoutByGuest[g.id];
+              const filled = !!(g.claimed && (g.name || "").trim() && (g.phone || "").trim());
+              const status = [
+                filled ? "Filled details" : "Not filled yet",
+                g.checked_in_at ? "Checked in" : "Not checked in",
+                p ? (p.status === "paid" ? `Paid $${(p.amount_cents / 100).toLocaleString()}` : `Waiting $${(p.amount_cents / 100).toLocaleString()}`) : "No payment request",
+              ].join(" · ");
+              const scans = qrMap[g.token];
+              const dearName = g.claimed && g.name ? `Dear ${g.name}` : "Dear your name, you're invited";
+              return (
+                <div key={g.id} className="guest-row invitation-row">
+                  <div className="invite-thumb" aria-label={`Invitation photo for ${g.name || "blank invitation"}`}>
+                    {weddingPhoto(w) ? (
+                      <img
+                        className="invite-thumb-design"
+                        src={weddingPhoto(w) as string}
+                        alt={`${w.bride_name} and ${w.groom_name} invitation design`}
+                      />
+                    ) : (
+                      <div className="invite-thumb-design invite-thumb-no-photo" aria-hidden="true">
+                        {w.bride_name} &amp; {w.groom_name}
+                      </div>
+                    )}
+                    <div className="invite-thumb-strip">
+                      <div className="invite-thumb-dear">{dearName}</div>
+                      <div className="invite-thumb-scans">
+                        <figure>
+                          {scans?.door
+                            ? <img src={scans.door} alt={`Door scan for ${g.name || "blank invitation"}`} onClick={() => setEnlargedQr({ src: scans.door, label: "1 · Door pass", name: g.name || "Blank invitation" })} />
+                            : <span className="invite-thumb-scan-loading">…</span>}
+                          <figcaption>1 · Door</figcaption>
+                        </figure>
+                        <figure>
+                          {scans?.pay
+                            ? <img src={scans.pay} alt={`Get paid scan for ${g.name || "blank invitation"}`} onClick={() => setEnlargedQr({ src: scans.pay, label: "2 · Get paid", name: g.name || "Blank invitation" })} />
+                            : <span className="invite-thumb-scan-loading">…</span>}
+                          <figcaption>2 · Get paid</figcaption>
+                        </figure>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="invitation-row-main">
+                  <div>
+                    {g.photo_url && <img className="thumb" src={g.photo_url} alt="" />}{" "}
+                    <b>{g.name || "Blank invitation"}</b>{" "}
+                    <span className={filled ? "badge badge-filled" : "badge badge-notfilled"}>{filled ? "Filled" : "Not filled"}</span>{" "}
+                    <span className="badge">{g.checked_in_at ? "Checked in" : "Not checked in"}</span>{" "}
+                    <span className="badge">{p ? (p.status === "paid" ? "Paid" : "Waiting to be paid") : "Not paid yet"}</span>
+                    {g.phone ? <span className="muted"> · {g.phone}</span> : null}
+                    <br /><span className="muted">Code {g.code} · {status}</span>
+                    <br /><span className="muted">Their private link:</span>{" "}
+                    <a className="break-link" href={inviteLink(g)} target="_blank" rel="noreferrer">{inviteLink(g)}</a>
+                  </div>
+                  <div className="guest-actions">
+                    <a className="btn btn-ghost btn-small" href={inviteLink(g)} target="_blank" rel="noreferrer">Open</a>
+                    <button className="btn btn-ghost btn-small" onClick={() => copyLink(g)}>Copy link</button>
+                    <a className="btn btn-small" href={whatsappLink(g)} target="_blank" rel="noreferrer">WhatsApp</a>
+                    <button className="btn btn-ghost btn-small" onClick={() => downloadGuestPhoto(g)}>Download photo</button>
+                    {!g.checked_in_at && g.claimed && (
+                      <button className="btn btn-ghost btn-small" onClick={() => guestAction(g, "checkin")}>Check in</button>
+                    )}
+                    {p && p.status !== "paid" && (
+                      <button className="btn btn-small"
+                        onClick={async () => { const d = await api(`/api/admin/payouts/${p.id}`, "POST", { paid: true }); if (!d.error) setMsg(`Marked Paid${g.name ? " for " + g.name : ""}.`); loadDetail(); }}>Mark Paid</button>
+                    )}
+                    {p && p.status === "paid" && (
+                      <button className="btn btn-ghost btn-small"
+                        onClick={async () => { const d = await api(`/api/admin/payouts/${p.id}`, "POST", { paid: false }); if (!d.error) setMsg("Moved back to waiting."); loadDetail(); }}>Undo Paid</button>
+                    )}
+                    {p && (
+                      <button className="btn btn-ghost btn-small"
+                        onClick={async () => {
+                          if (!window.confirm("Reset this payment request? The guest can submit again.")) return;
+                          try {
+                            const r = await fetch(`/api/admin/payouts/${p.id}`, { method: "DELETE", headers: authHeaders() });
+                            const d = await r.json().catch(() => ({}));
+                            if (d.error) setMsg(d.error); else { setMsg("Payment request reset — guest can submit again."); loadDetail(); }
+                          } catch { setMsg("Could not reset — check your connection and try again."); }
+                        }}>Reset payment</button>
+                    )}
+                    {g.details_locked ? (
+                      <button className="btn btn-ghost btn-small" onClick={() => guestAction(g, "unlock")}>Unlock</button>
+                    ) : (
+                      <button className="btn btn-ghost btn-small" onClick={() => guestAction(g, "lock")}>Lock</button>
+                    )}
+                    <button className="btn btn-ghost btn-small"
+                      onClick={async () => { if (window.confirm("Regenerate this invitation? The old link and code will stop working.")) { await guestAction(g, "regenerate"); setMsg("New link and code made — send the guest the new link."); } }}>Regenerate</button>
+                    <button className="btn btn-ghost btn-small" onClick={() => deleteGuest(g)}>Delete</button>
+                  </div>
+                  </div>
+                </div>
+              );
+            })}
+          </section>
+
+
           <section className="card">
             <h3>{w.groom_name} &amp; {w.bride_name}</h3>
-            <p className="muted">{new Date(w.starts_at).toLocaleString("en-GB")} · {w.venue}</p>
+            <p className="muted">{fmtDT(w.starts_at)} · {w.venue}</p>
             <div className="pay-control" aria-label="Get paid control">
               <h4>Get paid page — {w.payment_open ? "OPEN" : "CLOSED"}</h4>
               <p className="muted">
@@ -475,7 +725,7 @@ export default function AdminPage() {
                   <input type="datetime-local" value={scheduleAt} onChange={(e) => setScheduleAt(e.target.value)} /></div>
                 <div style={{alignSelf:"end"}}>
                   <button className="btn btn-ghost btn-small" disabled={!scheduleAt}
-                    onClick={() => setMoney({ schedule_unlock_at: new Date(scheduleAt).toISOString() }, `Get paid will open by itself on ${fmtDT(new Date(scheduleAt).toISOString())}.`)}>
+                    onClick={() => { const iso = isoOrNull(scheduleAt); if (iso) setMoney({ schedule_unlock_at: iso }, `Get paid will open by itself on ${fmtDT(iso)}.`); }}>
                     Schedule opening</button>{" "}
                   {w.payment_unlock_at && !w.payment_open && (
                     <button className="btn btn-ghost btn-small"
@@ -524,13 +774,13 @@ export default function AdminPage() {
               <form onSubmit={async (e) => { e.preventDefault();
                 const d = await api(`/api/weddings/${selected}`, "PATCH", {
                   groom_name: f.groom_name, bride_name: f.bride_name,
-                  starts_at: f.starts_at ? new Date(f.starts_at).toISOString() : w.starts_at,
+                  starts_at: isoOrNull(f.starts_at) || w.starts_at,
                   venue: f.venue, location_text: f.location_text,
                   route_explanation: f.route_explanation, message: f.message,
                   amount_per_person_cents: Math.round((Number(f.amount) || 0) * 100),
                   number_of_people: Number(f.people) || 0,
                   guest_limit: Number(f.guest_limit) || 0,
-                  edit_lock_at: f.edit_lock_at ? new Date(f.edit_lock_at).toISOString() : null,
+                  edit_lock_at: isoOrNull(f.edit_lock_at),
                 });
                 if (!d.error) { setMsg("Wedding details saved."); loadDetail(); loadWeddings(); } }}>
                 <div className="grid2">
@@ -557,16 +807,21 @@ export default function AdminPage() {
             </details>
             <p><button className="btn btn-ghost btn-small" onClick={async () => {
               if (!window.confirm(`Delete the wedding ${w.bride_name} & ${w.groom_name} and all its guests? This cannot be undone.`)) return;
-              const r = await fetch(`/api/weddings/${selected}`, { method: "DELETE", headers: authHeaders() });
-              const d = await r.json().catch(() => ({}));
-              if (d.error) setMsg(d.error);
-              else { setMsg("Wedding deleted."); setDetail(null); setSelected(""); setViewed(null); loadWeddings(); }
+              try {
+                const r = await fetch(`/api/weddings/${selected}`, { method: "DELETE", headers: authHeaders() });
+                const d = await r.json().catch(() => ({}));
+                if (d.error) setMsg(d.error);
+                else { setMsg("Wedding deleted."); setDetail(null); setSelected(""); setViewed(null); loadWeddings(); }
+              } catch { setMsg("Could not delete — check your connection and try again."); }
             }}>Delete this wedding</button></p>
           </section>
 
           <section className="card" id="door">
             <h3>Door check-in</h3>
-            <p className="muted">Scan or type the guest code. Wrong wedding = rejected.</p>
+            <p className="muted">
+              Door now has its own page: <a href="/door"><b>Open the Door page</b></a> — welcome every
+              guest by name there. You can also check a code here. Wrong wedding = rejected.
+            </p>
             <input value={doorCode} onChange={(e) => setDoorCode(e.target.value)} placeholder="Guest code" />
             <p>
               <button className="btn btn-ghost btn-small" onClick={() => door(false)}>Check</button>{" "}
@@ -576,89 +831,10 @@ export default function AdminPage() {
           </section>
 
           <section className="card">
-            <h3>Guest list ({allGuests.length}) — {stats.claimed} filled · {stats.notFilled} not filled yet</h3>
-            <div className="grid2">
-              <input placeholder="Search name, phone, code" value={search} onChange={(e) => setSearch(e.target.value)} />
-              <select value={filter} onChange={(e) => setFilter(e.target.value)}>
-                <option value="all">All guests</option>
-                <option value="filled">Filled details</option>
-                <option value="notfilled">Not filled yet</option>
-                <option value="checked">Checked in</option>
-                <option value="notchecked">Not checked in</option>
-                <option value="waiting">Waiting to be paid</option>
-                <option value="paid">Paid</option>
-              </select>
-            </div>
-            {allGuests.length > 0 && (
-              <p>
-                <button className="btn btn-ghost btn-small" onClick={() => bulkGuestAction("lock")}>Lock all details</button>{" "}
-                <button className="btn btn-ghost btn-small" onClick={() => bulkGuestAction("unlock")}>Unlock all details</button>
-              </p>
-            )}
-            {allGuests.length === 0 && (
-              <p className="muted center">No invitations yet for this wedding. Add your first invitations above, then send each guest their link on WhatsApp.</p>
-            )}
-            {guests.map((g: any) => {
-              const p = payoutByGuest[g.id];
-              const filled = !!(g.claimed && (g.name || "").trim() && (g.phone || "").trim());
-              const status = [
-                filled ? "Filled details" : "Not filled yet",
-                g.checked_in_at ? "Checked in" : "Not checked in",
-                p ? (p.status === "paid" ? `Paid $${(p.amount_cents / 100).toLocaleString()}` : `Waiting $${(p.amount_cents / 100).toLocaleString()}`) : "No payment request",
-              ].join(" · ");
-              return (
-                <div key={g.id} className="guest-row">
-                  <div>
-                    {g.photo_url && <img className="thumb" src={g.photo_url} alt="" />}{" "}
-                    <b>{g.name || "No name yet"}</b>{" "}
-                    <span className={filled ? "badge badge-filled" : "badge badge-notfilled"}>{filled ? "Filled" : "Not filled"}</span>
-                    {g.phone ? <span className="muted"> · {g.phone}</span> : null}
-                    <br /><span className="muted">Code {g.code} · {status}</span>
-                    <br /><span className="muted break-link">{inviteLink(g)}</span>
-                  </div>
-                  <div className="guest-actions">
-                    <button className="btn btn-ghost btn-small" onClick={() => copyLink(g)}>Copy link</button>
-                    <a className="btn btn-small" href={whatsappLink(g)} target="_blank" rel="noreferrer">WhatsApp</a>
-                    <a className="btn btn-ghost btn-small" href={inviteLink(g)} target="_blank" rel="noreferrer">Download photo</a>
-                    {!g.checked_in_at && g.claimed && (
-                      <button className="btn btn-ghost btn-small" onClick={() => guestAction(g, "checkin")}>Check in</button>
-                    )}
-                    {p && p.status !== "paid" && (
-                      <button className="btn btn-small"
-                        onClick={async () => { const d = await api(`/api/admin/payouts/${p.id}`, "POST", { paid: true }); if (!d.error) setMsg(`Marked Paid${g.name ? " for " + g.name : ""}.`); loadDetail(); }}>Mark Paid</button>
-                    )}
-                    {p && p.status === "paid" && (
-                      <button className="btn btn-ghost btn-small"
-                        onClick={async () => { const d = await api(`/api/admin/payouts/${p.id}`, "POST", { paid: false }); if (!d.error) setMsg("Moved back to waiting."); loadDetail(); }}>Undo Paid</button>
-                    )}
-                    {p && (
-                      <button className="btn btn-ghost btn-small"
-                        onClick={async () => {
-                          if (!window.confirm("Reset this payment request? The guest can submit again.")) return;
-                          const r = await fetch(`/api/admin/payouts/${p.id}`, { method: "DELETE", headers: authHeaders() });
-                          const d = await r.json().catch(() => ({}));
-                          if (d.error) setMsg(d.error); else { setMsg("Payment request reset — guest can submit again."); loadDetail(); }
-                        }}>Reset payment</button>
-                    )}
-                    {g.details_locked ? (
-                      <button className="btn btn-ghost btn-small" onClick={() => guestAction(g, "unlock")}>Unlock</button>
-                    ) : (
-                      <button className="btn btn-ghost btn-small" onClick={() => guestAction(g, "lock")}>Lock</button>
-                    )}
-                    <button className="btn btn-ghost btn-small"
-                      onClick={async () => { if (window.confirm("Regenerate this invitation? The old link and code will stop working.")) { await guestAction(g, "regenerate"); setMsg("New link and code made — send the guest the new link."); } }}>Regenerate</button>
-                    <button className="btn btn-ghost btn-small" onClick={() => deleteGuest(g)}>Delete</button>
-                  </div>
-                </div>
-              );
-            })}
-          </section>
-
-          <section className="card">
             <h3>Activity</h3>
             {(detail.audit || []).slice(0, 30).map((a: any) => (
               <p key={a.id} className="muted">
-                {new Date(a.created_at).toLocaleString("en-GB")} · {a.action} · {a.detail} · {a.actor}
+                {fmtDateSafe(a.created_at, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} · {a.action} · {a.detail} · {a.actor}
               </p>
             ))}
           </section>
@@ -672,17 +848,19 @@ export default function AdminPage() {
           <div key={o.id} style={{ borderBottom: "1px solid var(--border)", padding: "10px 0" }}>
             <b>{o.groom_name} &amp; {o.bride_name}</b> · {o.hotel} · {o.status}<br />
             <span className="muted">
-              ${(o.amount_per_person_cents / 100).toLocaleString()} × {o.number_of_people} people ·
-              exact total ${(o.totals.totalCents / 100).toLocaleString()} · {o.contact_name} {o.contact_phone}
+              ${((Number(o.amount_per_person_cents) || 0) / 100).toLocaleString()} × {o.number_of_people} people ·
+              exact total ${((o.totals?.totalCents ?? 0) / 100).toLocaleString()} · {o.contact_name} {o.contact_phone}
             </span><br />
             <button className="btn btn-ghost btn-small" onClick={async () => {
               await api(`/api/admin/orders/${o.id}/apply`, "PATCH", { status: "contacted" }); loadOrders();
             }}>Mark contacted</button>{" "}
             <button className="btn btn-ghost btn-small" onClick={async () => {
               if (!window.confirm("Delete this order?")) return;
-              const r = await fetch(`/api/admin/orders/${o.id}/apply`, { method: "DELETE", headers: authHeaders() });
-              const d = await r.json().catch(() => ({}));
-              if (d.error) setMsg(d.error); else { setMsg("Order deleted."); loadOrders(); }
+              try {
+                const r = await fetch(`/api/admin/orders/${o.id}/apply`, { method: "DELETE", headers: authHeaders() });
+                const d = await r.json().catch(() => ({}));
+                if (d.error) setMsg(d.error); else { setMsg("Order deleted."); loadOrders(); }
+              } catch { setMsg("Could not delete — check your connection and try again."); }
             }}>Delete order</button>{" "}
             {!o.applied_wedding_id && (
               <button className="btn btn-small" onClick={async () => {
@@ -693,6 +871,21 @@ export default function AdminPage() {
           </div>
         ))}
       </section>
+
+      {enlargedQr && (
+        <div className="modal-overlay" onClick={() => setEnlargedQr(null)} role="dialog" aria-modal="true" aria-label={`${enlargedQr.label} scan for ${enlargedQr.name}`}>
+          <div className="modal-card center" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 420 }}>
+            <button className="modal-close" onClick={() => setEnlargedQr(null)} aria-label="Close scan">×</button>
+            <div className="modal-body">
+              <p className="eyebrow">Private scan</p>
+              <h3>{enlargedQr.label}</h3>
+              <p className="muted">{enlargedQr.name} — this scan belongs to this guest alone.</p>
+              <img src={enlargedQr.src} alt={`${enlargedQr.label} scan for ${enlargedQr.name}`} style={{ width: "min(300px, 80vw)", height: "auto" }} />
+              <p><button className="btn btn-ghost btn-small" onClick={() => setEnlargedQr(null)}>Back to invitations</button></p>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

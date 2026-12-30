@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
  * Guest asks to be paid — only their own wedding, only when money is open,
  * only once. DB unique constraints block duplicate token/phone per wedding.
  */
-export async function POST(req: NextRequest, { params }: { params: { token: string } }) {
+async function POSTHandler(req: NextRequest, { params }: { params: { token: string } }) {
   const b = await req.json().catch(() => ({}));
   const supabase = serviceClient();
   const { data: guest } = await supabase.from("guests").select("*").or(`token.eq.${params.token.replace(/[^A-Za-z0-9_-]/g, "")},code.eq.${params.token.replace(/[^A-Za-z0-9_-]/g, "").toUpperCase()}`).maybeSingle();
@@ -57,4 +57,10 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
     payout: { id: data.id, status: data.status, amount_cents: data.amount_cents },
     message: "Request success — wait 5 minutes to get paid",
   });
+}
+
+// apiErrorWrapper: every API error is JSON, never an empty 500.
+export async function POST(...args: any[]) {
+  try { return await (POSTHandler as any)(...args); }
+  catch (e) { console.error("POST src/app/api/invite/[token]/payout/route.ts failed", e); return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 }); }
 }

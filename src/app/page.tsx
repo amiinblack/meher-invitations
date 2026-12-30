@@ -1,44 +1,17 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { ArchArtwork, QrArt, Icon, type ArtVariant } from "@/components/Artwork";
-
-type Wedding = any;
-
-const PERMANENT: Wedding[] = [
-  { id: "nafisa-sultan", groom_name: "Sultan", bride_name: "Nafisa", starts_at: "2026-08-14T16:00:00", venue: "Safaari Grand Wedding Hall", location_text: "Maka Al-Mukarama Road, Mogadishu", design_photo_url: "/designs/design-1-nafisa-sultan.webp", route_explanation: "Safaari Grand Wedding Hall is on Maka Al-Mukarama Road in central Mogadishu. Arrive a little early, keep your invitation link open, and show scan 1 at the entrance to be welcomed in by name." },
-  { id: "hodan-ahmed", groom_name: "Ahmed", bride_name: "Hodan", starts_at: "2026-08-22T16:00:00", venue: "Jazeera Palace Hotel", location_text: "Airport Road, Mogadishu", design_photo_url: "/designs/design-2-hodan-ahmed.webp", route_explanation: "Jazeera Palace Hotel is on Airport Road, Mogadishu, near Aden Adde International Airport. Arrive a little early, keep your invitation link open, and show scan 1 at the entrance to be welcomed in by name." },
-  { id: "fadumo-yusuf", groom_name: "Yusuf", bride_name: "Fadumo", starts_at: "2026-09-04T16:00:00", venue: "Decale Hotel", location_text: "Airport Road, Mogadishu", design_photo_url: "/designs/design-3-fadumo-yusuf.webp", route_explanation: "Decale Hotel is on Airport Road in Mogadishu. Arrive a little early, keep your invitation link open, and show scan 1 at the entrance to be welcomed in by name." },
-  { id: "amina-khalid", groom_name: "Khalid", bride_name: "Amina", starts_at: "2026-09-12T16:00:00", venue: "SYL Hotel", location_text: "Airport Road, Mogadishu", design_photo_url: "/designs/design-4-amina-khalid.webp", route_explanation: "SYL Hotel is on Airport Road in Mogadishu. Arrive a little early, keep your invitation link open, and show scan 1 at the entrance to be welcomed in by name." },
-];
-
-function fmtDate(iso: string) {
-  return new Date(iso).toLocaleString("en-GB", {
-    weekday: "long", day: "numeric", month: "long", year: "numeric",
-    hour: "numeric", minute: "2-digit",
-  });
-}
-function fmtShort(iso: string) {
-  return new Date(iso).toLocaleString("en-GB", {
-    day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit",
-  });
-}
-function variantFor(w: Wedding): ArtVariant {
-  const s = String(w?.design_style || "").toLowerCase();
-  if (s.includes("ivory")) return "ivory";
-  if (s.includes("blush")) return "blush";
-  if (s.includes("midnight")) return "midnight";
-  if (s.includes("emerald") || s.includes("coastal")) return "emerald";
-  return "maroon";
-}
-function mapsHref(w: Wedding) {
-  const dest =
-    w.venue_lat != null && w.venue_lng != null
-      ? `${w.venue_lat},${w.venue_lng}`
-      : encodeURIComponent([w.venue, w.location_text].filter(Boolean).join(", "));
-  return `https://www.google.com/maps/dir/?api=1&destination=${dest}`;
-}
+import {
+  PERMANENT_WEDDINGS,
+  InvitationFinder,
+  WeddingCards,
+  fmtDate,
+  fmtShort,
+  useWeddings,
+  variantFor,
+} from "@/components/WeddingInvitations";
+import { weddingPhoto, safeTime } from "@/lib/wedding-shared";
 
 const DESIGNS: { key: string; name: string; variant: ArtVariant; photo: string; blurb: string }[] = [
   { key: "maroon", photo: "/designs/design-1-nafisa-sultan.webp", name: "Maroon", variant: "maroon", blurb: "Deep maroon, cream arch and gold — the classic meher look." },
@@ -57,57 +30,32 @@ const JOURNEY = [
 ];
 
 export default function Home() {
-  const router = useRouter();
-  const [weddings, setWeddings] = useState<Wedding[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState("");
-  const [routeFor, setRouteFor] = useState<string | null>(null);
-  const [detailFor, setDetailFor] = useState<any>(null);
-  const [code, setCode] = useState("");
-  const [codeMsg, setCodeMsg] = useState("");
-  const [now, setNow] = useState(Date.now());
+  const { allWeddings, loaded, error, now } = useWeddings();
 
+  // Hero wedding is chosen ONCE after load and then locked by id — the
+  // photo/names never swap while the page is open or on the 1s tick.
+  // Until load finishes a skeleton holds the space (no wrong photo flash).
+  const [heroId, setHeroId] = useState<string>("");
   useEffect(() => {
-    fetch("/api/weddings")
-      .then((r) => r.json())
-      .then((d) => (d.error ? setError(d.error) : setWeddings(d.weddings || [])))
-      .catch(() => setError("Could not load weddings"))
-      .finally(() => setLoaded(true));
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
+    if (!loaded || heroId) return;
+    const t = Date.now();
+    const upcoming = allWeddings.find((w) => (safeTime(w.starts_at) ?? 0) > t);
+    const pick = upcoming || allWeddings[0] || PERMANENT_WEDDINGS[0];
+    if (pick?.id) setHeroId(String(pick.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded]);
+  const current = useMemo(
+    () => (heroId ? allWeddings.find((w) => String(w.id) === heroId) : undefined),
+    [allWeddings, heroId]
+  );
 
-  const allWeddings = useMemo(() => {
-    const key = (w: any) => `${String(w.groom_name).trim().toLowerCase()}&${String(w.bride_name).trim().toLowerCase()}`;
-    const seen = new Set<string>();
-    const db = weddings.filter((w) => { const k = `${key(w)}|${new Date(w.starts_at).getTime()}`; if (seen.has(k)) return false; seen.add(k); return true; });
-    const names = new Set(db.map(key));
-    const permanent = PERMANENT.filter((w) => !names.has(key(w)));
-    return [...db, ...permanent].sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime());
-  }, [weddings]);
-
-  const current = useMemo(() => {
-    const upcoming = allWeddings.filter((w) => new Date(w.starts_at).getTime() > now);
-    return upcoming[0] || allWeddings[0] || PERMANENT[0];
-  }, [allWeddings, now]);
-
-  const diff = current ? Math.max(0, new Date(current.starts_at).getTime() - now) : 0;
+  const diff = current ? Math.max(0, (safeTime(current.starts_at) ?? now) - now) : 0;
   const cd = {
     days: Math.floor(diff / 864e5),
     hours: Math.floor(diff / 36e5) % 24,
     mins: Math.floor(diff / 6e4) % 60,
     secs: Math.floor(diff / 1e3) % 60,
   };
-
-  function findInvitation(e: any) {
-    e.preventDefault();
-    const raw = code.trim();
-    if (!raw) return setCodeMsg("Paste your invitation link, or type your code.");
-    const fromLink = raw.match(/\/invite\/([^/?#\s]+)/);
-    const token = fromLink ? fromLink[1] : raw.replace(/\s+/g, "");
-    if (token.length < 6) return setCodeMsg("That looks too short — paste the full link we sent you.");
-    router.push(`/invite/${encodeURIComponent(token)}`);
-  }
 
   return (
     <main>
@@ -137,6 +85,12 @@ export default function Home() {
               <span><Icon name="heart" size={18} /> No one leaves until paid</span>
             </div>
 
+            {!current && (
+              <div className="current-wedding hero-skeleton" aria-hidden="true">
+                <div className="cw-names">&nbsp;</div>
+                <div className="cw-meta">Loading invitations…</div>
+              </div>
+            )}
             {current && (
               <div className="current-wedding">
                 <div className="cw-names">{current.groom_name} &amp; {current.bride_name}</div>
@@ -153,22 +107,24 @@ export default function Home() {
 
           <div className="hero-art">
             <div className="arch-card">
-              {current?.design_photo_url ? (
-                <img className="art" src={current.design_photo_url} alt="Invitation design" />
-              ) : current?.couple_photo_url ? (
-                <img className="art" src={current.couple_photo_url} alt="The couple" />
+              {!current ? (
+                <div className="art hero-skeleton" aria-label="Loading invitation" />
+              ) : weddingPhoto(current) ? (
+                <img className="art" src={weddingPhoto(current) as string} alt="Invitation design" />
               ) : (
-                <ArchArtwork variant={current ? variantFor(current) : "maroon"} className="art" />
+                <ArchArtwork variant={variantFor(current)} className="art" />
               )}
-              <div className="arch-fade">
-                <div className="af-eyebrow">Meher &amp; Wedding Invitation</div>
-                <div className="af-names">
-                  {`${current.bride_name} & ${current.groom_name}`}
+              {current && (
+                <div className="arch-fade">
+                  <div className="af-eyebrow">Meher &amp; Wedding Invitation</div>
+                  <div className="af-names">
+                    {`${current.bride_name} & ${current.groom_name}`}
+                  </div>
+                  <div className="af-meta">
+                    {`${fmtShort(current.starts_at)} · ${current.venue}`}
+                  </div>
                 </div>
-                <div className="af-meta">
-                  {`${fmtShort(current.starts_at)} · ${current.venue}`}
-                </div>
-              </div>
+              )}
             </div>
 
             <div className="float-badge badge-door">
@@ -222,104 +178,9 @@ export default function Home() {
           {error && <p className="error center" style={{ marginTop: 28 }}>{error}</p>}
 
 
-          <div className="wedding-grid">
-            {allWeddings.map((w) => (
-              <article className="wedding-card clickable" key={w.id} onClick={() => setDetailFor(w)} role="button" tabIndex={0} aria-label={`See wedding details for ${w.bride_name} and ${w.groom_name}`} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetailFor(w); } }}>
-                <div className="wc-art">
-                  {w.design_photo_url ? (
-                    <img src={w.design_photo_url} alt="Invitation design" />
-                  ) : w.couple_photo_url ? (
-                    <img src={w.couple_photo_url} alt="The couple" />
-                  ) : (
-                    <ArchArtwork variant={variantFor(w)} />
-                  )}
-                </div>
-                <div className="wc-body">
-                  <h3>{w.bride_name} &amp; {w.groom_name}</h3>
-                  <p className="wc-meta">
-                    {fmtDate(w.starts_at)} · {Math.max(0, Math.ceil((new Date(w.starts_at).getTime() - now) / 864e5))} days to go
-                    <br />{w.venue}{w.location_text ? ` · ${w.location_text}` : ""}
-                  </p>
-                  <p className="muted" style={{margin:"0 0 12px",fontSize:".9rem"}}>Tap the card to see wedding details</p>
-                  <div className="wc-actions">
-                    <button className="btn btn-small" onClick={(e) => { e.stopPropagation(); setDetailFor(w); }}>
-                      View details
-                    </button>{" "}
-                    <button
-                      className="btn btn-ghost btn-small"
-                      onClick={(e) => { e.stopPropagation(); setRouteFor(routeFor === w.id ? null : w.id); }}
-                      aria-expanded={routeFor === w.id}
-                    >
-                      <Icon name="pin" size={16} /> How to get there
-                    </button>
-                  </div>
-                  {routeFor === w.id && (
-                    <div className="route-panel">
-                      <h4>Route explanation</h4>
-                      {w.route_explanation ? (
-                        <p className="muted" style={{ margin: 0 }}>{w.route_explanation}</p>
-                      ) : (
-                        <ol>
-                          <li>Head to {w.venue}{w.location_text ? `, ${w.location_text}` : ""}.</li>
-                          <li>Arrive a little early and keep your invitation link open on your phone.</li>
-                          <li>At the entrance, show scan 1 · Door and be welcomed in by name.</li>
-                        </ol>
-                      )}
-                      <a className="btn btn-small" target="_blank" rel="noreferrer" href={mapsHref(w)}>
-                        Open in Google Maps
-                      </a>
-                    </div>
-                  )}
-                </div>
-              </article>
-            ))}
-          </div>
+          <WeddingCards weddings={allWeddings} now={now} />
         </div>
       </section>
-
-
-      {detailFor && (
-        <div className="modal-overlay" onClick={() => setDetailFor(null)} role="dialog" aria-modal="true" aria-label="Wedding details">
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <button className="modal-close" onClick={() => setDetailFor(null)} aria-label="Close wedding details">×</button>
-            {(detailFor.design_photo_url || detailFor.couple_photo_url) && (
-              <img className="modal-photo" src={detailFor.design_photo_url || detailFor.couple_photo_url} alt={`${detailFor.bride_name} and ${detailFor.groom_name}`} />
-            )}
-            <div className="modal-body">
-              <p className="eyebrow">Meher &amp; Wedding</p>
-              <h3>{detailFor.bride_name} &amp; {detailFor.groom_name}</h3>
-              <p><b>Date &amp; time:</b> {fmtDate(detailFor.starts_at)}</p>
-              <p><b>Countdown:</b> {Math.max(0, Math.floor((new Date(detailFor.starts_at).getTime() - now) / 864e5))} days, {Math.max(0, Math.floor((new Date(detailFor.starts_at).getTime() - now) / 36e5) % 24)} hours to go</p>
-              <p><b>Venue:</b> {detailFor.venue}</p>
-              {detailFor.location_text && <p><b>Location:</b> {detailFor.location_text}</p>}
-              {detailFor.message && <p className="muted">{detailFor.message}</p>}
-              <h4>How to get there</h4>
-              {detailFor.route_explanation ? (
-                <p className="muted">{detailFor.route_explanation}</p>
-              ) : (
-                <ol>
-                  <li>Head to {detailFor.venue}{detailFor.location_text ? `, ${detailFor.location_text}` : ""}.</li>
-                  <li>Arrive a little early and keep your invitation link open on your phone.</li>
-                  <li>At the entrance, show scan 1 · Door and be welcomed in by name.</li>
-                </ol>
-              )}
-              <p className="muted">Payment secure — no one leaves until paid, and no one leaves with 2 people&apos;s money.</p>
-              <div className="modal-switch" aria-label="Switch wedding">
-                {allWeddings.map((x) => (
-                  <button key={x.id} className={x.id === detailFor.id ? "btn btn-small" : "btn btn-ghost btn-small"}
-                    onClick={() => setDetailFor(x)}>
-                    {x.bride_name} &amp; {x.groom_name}
-                  </button>
-                ))}
-              </div>
-              <p style={{display:"flex",gap:10,flexWrap:"wrap"}}>
-                <a className="btn" target="_blank" rel="noreferrer" href={mapsHref(detailFor)}>Open in Google Maps</a>
-                <button className="btn btn-ghost" onClick={() => setDetailFor(null)}>Back to weddings list</button>
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* ================= TWO SCANS ================= */}
       <section className="section section-pale" id="how-it-works">
@@ -407,25 +268,7 @@ export default function Home() {
             ))}
           </div>
 
-          <div className="code-lookup" id="open-invitation">
-            <div>
-              <h3>Have a link or code?</h3>
-              <p>
-                Paste the personal invitation link we sent you, or type the code on your invitation, and open it — your
-                door scan and your sooryo, safe in your hands.
-              </p>
-            </div>
-            <form className="code-form" onSubmit={findInvitation}>
-              <input
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="Paste your link or type your code"
-                aria-label="Invitation link or code"
-              />
-              <button className="btn" type="submit">Find</button>
-              {codeMsg && <p className="code-msg">{codeMsg}</p>}
-            </form>
-          </div>
+          <InvitationFinder variant="band" />
         </div>
       </section>
 

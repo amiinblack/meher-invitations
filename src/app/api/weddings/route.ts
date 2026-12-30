@@ -2,78 +2,105 @@ import { NextRequest, NextResponse } from "next/server";
 import { serviceClient } from "@/lib/supabase";
 import { requireAdmin, isError, audit } from "@/lib/auth";
 import { organizerTotals, paymentIsOpen } from "@/lib/utils";
+import { PERMANENT_WEDDINGS, coupleKey, dedupeWeddings, safeTime } from "@/lib/wedding-shared";
 
 export const dynamic = "force-dynamic";
 
-const PERMANENT_WEDDINGS = [
-  { groom_name: "Sultan", bride_name: "Nafisa", starts_at: "2026-08-14T16:00:00+03:00", venue: "Safaari Grand Wedding Hall", location_text: "Maka Al-Mukarama Road, Mogadishu", design_style: "maroon", design_photo_url: "/designs/design-1-nafisa-sultan.webp", route_explanation: "Safaari Grand Wedding Hall is on Maka Al-Mukarama Road in central Mogadishu. Arrive a little early, keep your invitation link open, and show scan 1 at the entrance to be welcomed in by name." },
-  { groom_name: "Ahmed", bride_name: "Hodan", starts_at: "2026-08-22T16:00:00+03:00", venue: "Jazeera Palace Hotel", location_text: "Airport Road, Mogadishu", design_style: "ivory-gold", design_photo_url: "/designs/design-2-hodan-ahmed.webp", route_explanation: "Jazeera Palace Hotel is on Airport Road, Mogadishu, near Aden Adde International Airport. Arrive a little early, keep your invitation link open, and show scan 1 at the entrance to be welcomed in by name." },
-  { groom_name: "Yusuf", bride_name: "Fadumo", starts_at: "2026-09-04T16:00:00+03:00", venue: "Decale Hotel", location_text: "Airport Road, Mogadishu", design_style: "blush-rose", design_photo_url: "/designs/design-3-fadumo-yusuf.webp", route_explanation: "Decale Hotel is on Airport Road in Mogadishu. Arrive a little early, keep your invitation link open, and show scan 1 at the entrance to be welcomed in by name." },
-  { groom_name: "Khalid", bride_name: "Amina", starts_at: "2026-09-12T16:00:00+03:00", venue: "SYL Hotel", location_text: "Airport Road, Mogadishu", design_style: "midnight", design_photo_url: "/designs/design-4-amina-khalid.webp", route_explanation: "SYL Hotel is on Airport Road in Mogadishu. Arrive a little early, keep your invitation link open, and show scan 1 at the entrance to be welcomed in by name." },
-];
-
-const norm = (v: any) => String(v || "").trim().toLowerCase().replace(/\s+/g, " ");
-const weddingKey = (w: any) =>
-  `${norm(w.groom_name)}|${norm(w.bride_name)}|${new Date(w.starts_at).getTime()}`;
-
-/** The 4 house weddings are always there AND fully manageable in Admin.
- *  Race-safe seeding without a schema change: handle ONE wedding at a time
- *  (check -> insert -> recheck). If a concurrent request inserted the same
- *  wedding first, delete our just-created duplicate, keeping the earliest. */
+/**
+ * The 4 house weddings are always there AND fully manageable in Admin.
+ * Idempotent seeding keyed by couple names ONLY (never date): check ->
+ * insert -> recheck. Existing seeded rows still carrying the old 2026 date
+ * are moved to the 2027 date; a missing photo is filled with that couple's
+ * own design. Duplicate rows are only deleted when they hold no guests
+ * (deleting a wedding cascades), and any delete failure is logged, never
+ * silent. The response is de-duplicated either way.
+ */
 async function ensurePermanentWeddings(supabase: ReturnType<typeof serviceClient>) {
   for (const w of PERMANENT_WEDDINGS) {
     try {
-      const { data: existing } = await supabase
-        .from("weddings").select("id,groom_name,bride_name,starts_at,created_at")
+      const { data: existing, error: readError } = await supabase
+        .from("weddings").select("id,groom_name,bride_name,starts_at,created_at,design_photo_url")
         .order("created_at", { ascending: true });
-      if ((existing || []).some((x: any) => weddingKey(x) === weddingKey(w))) continue;
-      const { data: inserted } = await supabase.from("weddings").insert({
-        ...w, amount_per_person_cents: 2000, number_of_people: 100, guest_limit: 100,
-        money_hidden: true, payment_open_manual: false,
-      }).select("id,created_at").single();
-      if (!inserted) continue;
-      // Recheck: if another request won the race, remove our duplicate.
-      const { data: after } = await supabase
-        .from("weddings").select("id,groom_name,bride_name,starts_at,created_at")
-        .order("created_at", { ascending: true });
-      const same = (after || []).filter((x: any) => weddingKey(x) === weddingKey(w));
-      if (same.length > 1 && same[0].id !== inserted.id) {
-        await supabase.from("weddings").delete().eq("id", inserted.id);
+      if (readError) { console.error("ensurePermanentWeddings read failed", readError.message); continue; }
+      const same = (existing || []).filter((x: any) => coupleKey(x) === coupleKey(w));
+      if (same.length === 0) {
+        const { data: inserted, error: insertError } = await supabase.from("weddings").insert({
+          groom_name: w.groom_name, bride_name: w.bride_name, starts_at: w.starts_at,
+          venue: w.venue, location_text: w.location_text, design_style: w.design_style,
+          design_photo_url: w.design_photo_url, route_explanation: w.route_explanation,
+          amount_per_person_cents: 2000, number_of_people: 100, guest_limit: 100,
+          money_hidden: true, payment_open_manual: false,
+        }).select("id,created_at").single();
+        if (insertError || !inserted) {
+          console.error("ensurePermanentWeddings insert failed", insertError?.message);
+          continue;
+        }
+        // Recheck: a concurrent request may have inserted the same couple.
+        const { data: after } = await supabase
+          .from("weddings").select("id,groom_name,bride_name,created_at")
+          .order("created_at", { ascending: true });
+        const raced = (after || []).filter((x: any) => coupleKey(x) === coupleKey(w));
+        if (raced.length > 1 && raced[0].id !== inserted.id) {
+          const { error: delError } = await supabase.from("weddings").delete().eq("id", inserted.id);
+          if (delError) console.error("ensurePermanentWeddings duplicate delete failed", delError.message);
+        }
+        continue;
       }
-    } catch { /* homepage still renders from its built-in list */ }
+      // Keep the earliest row; repair old seed date / missing photo on it.
+      const keep = same[0];
+      const patch: Record<string, unknown> = {};
+      const keepTime = safeTime(keep.starts_at);
+      const seedTime = safeTime(w.starts_at);
+      if (keepTime !== null && seedTime !== null && keepTime < seedTime &&
+          new Date(keepTime).getUTCFullYear() < 2027) {
+        patch.starts_at = w.starts_at;
+      }
+      if (!keep.design_photo_url && w.design_photo_url) patch.design_photo_url = w.design_photo_url;
+      if (Object.keys(patch).length) {
+        const { error: updError } = await supabase.from("weddings").update(patch).eq("id", keep.id);
+        if (updError) console.error("ensurePermanentWeddings repair failed", updError.message);
+      }
+      // Extra duplicate rows: delete only when they hold no guests.
+      for (const dup of same.slice(1)) {
+        const { count, error: countError } = await supabase
+          .from("guests").select("id", { count: "exact", head: true }).eq("wedding_id", dup.id);
+        if (countError) { console.error("ensurePermanentWeddings guest count failed", countError.message); continue; }
+        if ((count ?? 0) > 0) {
+          console.error(`Duplicate wedding ${dup.id} kept: it holds ${count} guest(s); response de-duplicates it.`);
+          continue;
+        }
+        const { error: delError } = await supabase.from("weddings").delete().eq("id", dup.id);
+        if (delError) console.error("ensurePermanentWeddings duplicate delete failed", delError.message);
+      }
+    } catch (e) {
+      console.error("ensurePermanentWeddings failed", e);
+    }
   }
-}
-
-/** Drop duplicate rows (same normalized couple + start time), earliest wins. */
-function dedupeWeddings(rows: any[]) {
-  const seen = new Map<string, any>();
-  for (const w of [...rows].sort((a, b) =>
-    new Date(a.created_at || a.starts_at).getTime() - new Date(b.created_at || b.starts_at).getTime())) {
-    const k = weddingKey(w);
-    if (!seen.has(k)) seen.set(k, w);
-  }
-  return Array.from(seen.values()).sort((a, b) =>
-    new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime());
 }
 
 /** Public: upcoming weddings. Money amounts are never exposed here. */
-export async function GET() {
-  const supabase = serviceClient();
-  await ensurePermanentWeddings(supabase);
-  const { data, error } = await supabase
-    .from("weddings")
-    .select(
-      "id,groom_name,bride_name,starts_at,created_at,venue,location_text,venue_lat,venue_lng,route_explanation,message,design_style,design_photo_url,couple_photo_url,money_hidden,payment_open_manual,payment_unlock_at"
-    )
-    .order("starts_at", { ascending: true });
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({
-    weddings: dedupeWeddings(data || []).map((w: any) => ({ ...w, payment_open: paymentIsOpen(w) })),
-  });
+async function GETHandler() {
+  try {
+    const supabase = serviceClient();
+    await ensurePermanentWeddings(supabase);
+    const { data, error } = await supabase
+      .from("weddings")
+      .select(
+        "id,groom_name,bride_name,starts_at,created_at,venue,location_text,venue_lat,venue_lng,route_explanation,message,design_style,design_photo_url,couple_photo_url,money_hidden,payment_open_manual,payment_unlock_at"
+      )
+      .order("starts_at", { ascending: true });
+    if (error) return NextResponse.json({ error: "Could not load weddings. Please refresh." }, { status: 500 });
+    return NextResponse.json({
+      weddings: dedupeWeddings(data || []).map((w: any) => ({ ...w, payment_open: paymentIsOpen(w) })),
+    });
+  } catch (e) {
+    console.error("GET /api/weddings failed", e);
+    return NextResponse.json({ error: "Could not load weddings. Please refresh." }, { status: 500 });
+  }
 }
 
 /** Admin: create a new, separate wedding. */
-export async function POST(req: NextRequest) {
+async function POSTHandler(req: NextRequest) {
   const admin = await requireAdmin(req);
   if (isError(admin)) return admin;
   const b = await req.json().catch(() => ({}));
@@ -113,4 +140,14 @@ export async function POST(req: NextRequest) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   await audit(data.id, admin.email, "wedding_created", `${data.groom_name} & ${data.bride_name}`);
   return NextResponse.json({ wedding: data, totals: organizerTotals(amount, people) });
+}
+
+// apiErrorWrapper: every API error is JSON, never an empty 500.
+export async function GET(...args: any[]) {
+  try { return await (GETHandler as any)(...args); }
+  catch (e) { console.error("GET src/app/api/weddings/route.ts failed", e); return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 }); }
+}
+export async function POST(...args: any[]) {
+  try { return await (POSTHandler as any)(...args); }
+  catch (e) { console.error("POST src/app/api/weddings/route.ts failed", e); return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 }); }
 }

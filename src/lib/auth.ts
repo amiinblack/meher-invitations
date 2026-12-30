@@ -10,8 +10,13 @@ export async function requireAdmin(req: NextRequest): Promise<{ email: string } 
   const token = header.replace(/^Bearer\s+/i, "");
   if (!token) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
 
-  const supabase = serviceClient();
-  const { data, error } = await supabase.auth.getUser(token);
+  let supabase;
+  try {
+    supabase = serviceClient();
+  } catch {
+    return NextResponse.json({ error: "Sign-in is not available right now. Please try again shortly." }, { status: 500 });
+  }
+  const { data, error } = await supabase.auth.getUser(token).catch(() => ({ data: { user: null }, error: new Error("auth") }));
   if (error || !data.user?.email) {
     return NextResponse.json({ error: "Sign in required" }, { status: 401 });
   }

@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
  * the guest code or token. A guest from another wedding is rejected.
  * Body: { wedding_id, code, checkin?: boolean }
  */
-export async function POST(req: NextRequest) {
+async function POSTHandler(req: NextRequest) {
   const admin = await requireAdmin(req);
   if (isError(admin)) return admin;
   const b = await req.json().catch(() => ({}));
@@ -46,4 +46,10 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     guest: { id: result.id, name: result.name, party_size: result.party_size, checked_in_at: result.checked_in_at },
   });
+}
+
+// apiErrorWrapper: every API error is JSON, never an empty 500.
+export async function POST(...args: any[]) {
+  try { return await (POSTHandler as any)(...args); }
+  catch (e) { console.error("POST src/app/api/door/route.ts failed", e); return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 }); }
 }

@@ -38,35 +38,45 @@ export default function OrderPage() {
   }
 
   async function uploadDesign(file: File) {
-    const fd = new FormData();
-    fd.append("file", file);
-    fd.append("bucket", "design-photos");
-    const r = await fetch("/api/upload", { method: "POST", body: fd });
-    const d = await r.json();
-    if (d.url) { setDesignUrl(d.url); setMsg("Design photo added."); }
-    else setMsg(d.error || "Upload failed");
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("bucket", "design-photos");
+      const r = await fetch("/api/upload", { method: "POST", body: fd });
+      const d = await r.json().catch(() => ({}));
+      if (d.url) { setDesignUrl(d.url); setMsg("Design photo added."); }
+      else setMsg(d.error || "Upload failed — please try again.");
+    } catch {
+      setMsg("Upload failed — check your connection and try again.");
+    }
   }
 
   async function submit(e: any) {
     e.preventDefault();
     setBusy(true); setMsg("");
-    const r = await fetch("/api/orders", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        groom_name: form.groom_name, bride_name: form.bride_name,
-        starts_at: form.starts_at ? new Date(form.starts_at).toISOString() : null,
-        hotel: form.hotel, location_text: form.location_text,
-        venue_lat: gps?.lat ?? null, venue_lng: gps?.lng ?? null,
-        design_style: form.design_style, design_photo_url: designUrl || null,
-        message: form.message,
-        amount_per_person_cents: Math.round((Number(form.amount) || 0) * 100),
-        number_of_people: Number(form.people) || 0,
-        contact_name: form.contact_name, contact_phone: form.contact_phone,
-      }),
-    });
-    const d = await r.json();
-    setBusy(false);
-    setMsg(d.error || "Order received. We will contact you. Payment secure — the family holds the money, we pay the guests.");
+    try {
+      const startsAt = form.starts_at ? new Date(form.starts_at) : null;
+      const r = await fetch("/api/orders", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          groom_name: form.groom_name, bride_name: form.bride_name,
+          starts_at: startsAt && Number.isFinite(startsAt.getTime()) ? startsAt.toISOString() : null,
+          hotel: form.hotel, location_text: form.location_text,
+          venue_lat: gps?.lat ?? null, venue_lng: gps?.lng ?? null,
+          design_style: form.design_style, design_photo_url: designUrl || null,
+          message: form.message,
+          amount_per_person_cents: Math.round((Number(form.amount) || 0) * 100),
+          number_of_people: Number(form.people) || 0,
+          contact_name: form.contact_name, contact_phone: form.contact_phone,
+        }),
+      });
+      const d = await r.json().catch(() => ({}));
+      setMsg(d.error || "Order received. We will contact you. Payment secure — the family holds the money, we pay the guests.");
+    } catch {
+      setMsg("Could not send your order — check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (

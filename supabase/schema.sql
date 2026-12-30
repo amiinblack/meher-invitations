@@ -127,8 +127,15 @@ drop policy if exists "public read photos" on storage.objects;
 create policy "public read photos" on storage.objects
   for select using (bucket_id in ('design-photos','couple-photos','guest-photos'));
 
--- ============ OPTIONAL: prevent duplicate seeded weddings ============
--- Run ONLY after deleting any existing duplicate rows (same couple + start),
--- otherwise index creation fails. Keep the earliest created_at per group.
--- create unique index if not exists weddings_couple_start_unique
---   on public.weddings (lower(trim(groom_name)), lower(trim(bride_name)), starts_at);
+-- ============ OPTIONAL: prevent duplicate house weddings ============
+-- The app already de-duplicates by couple names and seeds idempotently, so
+-- this is belt-and-braces only. Run ONLY after deleting any existing
+-- duplicate rows for these four couples (keep the earliest created_at per
+-- couple, and move any guests first — deleting a wedding deletes its
+-- guests), otherwise index creation fails.
+-- create unique index if not exists weddings_house_couple_unique
+--   on public.weddings (lower(trim(groom_name)), lower(trim(bride_name)))
+--   where (lower(trim(groom_name)), lower(trim(bride_name))) in (
+--     ('sultan','nafisa'), ('ahmed','hodan'),
+--     ('yusuf','fadumo'), ('khalid','amina')
+--   );

@@ -12,7 +12,7 @@ const BUCKETS = ["design-photos", "couple-photos", "guest-photos"] as const;
  * Admin buckets require admin sign-in. Guest photo requires a valid guest token.
  * Body: multipart form: file, bucket, token? (for guest-photos)
  */
-export async function POST(req: NextRequest) {
+async function POSTHandler(req: NextRequest) {
   const form = await req.formData().catch(() => null);
   if (!form) return NextResponse.json({ error: "Send the photo as form data" }, { status: 400 });
   const file = form.get("file") as File | null;
@@ -44,4 +44,10 @@ export async function POST(req: NextRequest) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   const { data } = supabase.storage.from(bucket).getPublicUrl(path);
   return NextResponse.json({ url: data.publicUrl });
+}
+
+// apiErrorWrapper: every API error is JSON, never an empty 500.
+export async function POST(...args: any[]) {
+  try { return await (POSTHandler as any)(...args); }
+  catch (e) { console.error("POST src/app/api/upload/route.ts failed", e); return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 }); }
 }

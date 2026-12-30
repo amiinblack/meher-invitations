@@ -1,0 +1,232 @@
+"use client";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ArchArtwork, Icon, type ArtVariant } from "./Artwork";
+import {
+  PERMANENT_WEDDINGS, mergeWeddings, weddingPhoto,
+  fmtDateSafe, safeTime, daysToGo,
+} from "@/lib/wedding-shared";
+
+export type Wedding = any;
+export { PERMANENT_WEDDINGS };
+
+export function fmtDate(iso: string) {
+  return fmtDateSafe(iso);
+}
+export function fmtShort(iso: string) {
+  return fmtDateSafe(iso, {
+    day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit",
+  });
+}
+export function variantFor(w: Wedding): ArtVariant {
+  const s = String(w?.design_style || "").toLowerCase();
+  if (s.includes("ivory")) return "ivory";
+  if (s.includes("blush")) return "blush";
+  if (s.includes("midnight")) return "midnight";
+  if (s.includes("emerald") || s.includes("coastal")) return "emerald";
+  return "maroon";
+}
+export function mapsHref(w: Wedding) {
+  const dest =
+    w.venue_lat != null && w.venue_lng != null
+      ? `${w.venue_lat},${w.venue_lng}`
+      : encodeURIComponent([w.venue, w.location_text].filter(Boolean).join(", "));
+  return `https://www.google.com/maps/dir/?api=1&destination=${dest}`;
+}
+
+/** Weddings from the API merged with the four house weddings, de-duplicated
+ *  by couple names. On any failure the house four still show — never a crash,
+ *  never a photo swap. */
+export function useWeddings() {
+  const [weddings, setWeddings] = useState<Wedding[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState("");
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const r = await fetch("/api/weddings");
+        const d = await r.json().catch(() => ({}));
+        if (cancelled) return;
+        if (d.error) setError("Could not load invitations. Please refresh.");
+        else setWeddings(Array.isArray(d.weddings) ? d.weddings : []);
+      } catch {
+        if (!cancelled) setError("Could not load invitations. Please refresh.");
+      } finally {
+        if (!cancelled) setLoaded(true);
+      }
+    })();
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => { cancelled = true; clearInterval(t); };
+  }, []);
+
+  const allWeddings = useMemo(() => mergeWeddings(weddings), [weddings]);
+
+  return { allWeddings, loaded, error, now };
+}
+
+/** The invitation cards + details modal + route, shared by home and /invitations. */
+export function WeddingCards({ weddings, now }: { weddings: Wedding[]; now: number }) {
+  const [routeFor, setRouteFor] = useState<string | null>(null);
+  const [detailFor, setDetailFor] = useState<any>(null);
+
+  return (
+    <>
+      <div className="wedding-grid">
+        {weddings.map((w) => (
+          <article className="wedding-card clickable" key={w.id} onClick={() => setDetailFor(w)} role="button" tabIndex={0} aria-label={`See wedding details for ${w.bride_name} and ${w.groom_name}`} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetailFor(w); } }}>
+            <div className="wc-art">
+              {weddingPhoto(w) ? (
+                <img src={weddingPhoto(w) as string} alt="Invitation design" />
+              ) : (
+                <ArchArtwork variant={variantFor(w)} />
+              )}
+            </div>
+            <div className="wc-body">
+              <h3>{w.bride_name} &amp; {w.groom_name}</h3>
+              <p className="wc-meta">
+                {fmtDate(w.starts_at)}{daysToGo(w.starts_at, now) !== null ? ` · ${daysToGo(w.starts_at, now)} days to go` : ""}
+                <br />{w.venue}{w.location_text ? ` · ${w.location_text}` : ""}
+              </p>
+              <p className="muted" style={{ margin: "0 0 12px", fontSize: ".9rem" }}>Tap the card to see wedding details</p>
+              <div className="wc-actions">
+                <button className="btn btn-small" onClick={(e) => { e.stopPropagation(); setDetailFor(w); }}>
+                  View details
+                </button>{" "}
+                <button
+                  className="btn btn-ghost btn-small"
+                  onClick={(e) => { e.stopPropagation(); setRouteFor(routeFor === w.id ? null : w.id); }}
+                  aria-expanded={routeFor === w.id}
+                >
+                  <Icon name="pin" size={16} /> How to get there
+                </button>
+              </div>
+              {routeFor === w.id && (
+                <div className="route-panel">
+                  <h4>Route explanation</h4>
+                  {w.route_explanation ? (
+                    <p className="muted" style={{ margin: 0 }}>{w.route_explanation}</p>
+                  ) : (
+                    <ol>
+                      <li>Head to {w.venue}{w.location_text ? `, ${w.location_text}` : ""}.</li>
+                      <li>Arrive a little early and keep your invitation link open on your phone.</li>
+                      <li>At the entrance, show scan 1 · Door and be welcomed in by name.</li>
+                    </ol>
+                  )}
+                  <a className="btn btn-small" target="_blank" rel="noreferrer" href={mapsHref(w)}>
+                    Open in Google Maps
+                  </a>
+                </div>
+              )}
+            </div>
+          </article>
+        ))}
+      </div>
+
+      {detailFor && (
+        <div className="modal-overlay" onClick={() => setDetailFor(null)} role="dialog" aria-modal="true" aria-label="Wedding details">
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <button className="modal-close" onClick={() => setDetailFor(null)} aria-label="Close wedding details">×</button>
+            {weddingPhoto(detailFor) && (
+              <img className="modal-photo" src={weddingPhoto(detailFor) as string} alt={`${detailFor.bride_name} and ${detailFor.groom_name}`} />
+            )}
+            <div className="modal-body">
+              <p className="eyebrow">Meher &amp; Wedding</p>
+              <h3>{detailFor.bride_name} &amp; {detailFor.groom_name}</h3>
+              <p><b>Date &amp; time:</b> {fmtDate(detailFor.starts_at)}</p>
+              {safeTime(detailFor.starts_at) !== null && (
+                <p><b>Countdown:</b> {Math.max(0, Math.floor(((safeTime(detailFor.starts_at) as number) - now) / 864e5))} days, {Math.max(0, Math.floor(((safeTime(detailFor.starts_at) as number) - now) / 36e5) % 24)} hours to go</p>
+              )}
+              <p><b>Venue:</b> {detailFor.venue}</p>
+              {detailFor.location_text && <p><b>Location:</b> {detailFor.location_text}</p>}
+              {detailFor.message && <p className="muted">{detailFor.message}</p>}
+              <h4>How to get there</h4>
+              {detailFor.route_explanation ? (
+                <p className="muted">{detailFor.route_explanation}</p>
+              ) : (
+                <ol>
+                  <li>Head to {detailFor.venue}{detailFor.location_text ? `, ${detailFor.location_text}` : ""}.</li>
+                  <li>Arrive a little early and keep your invitation link open on your phone.</li>
+                  <li>At the entrance, show scan 1 · Door and be welcomed in by name.</li>
+                </ol>
+              )}
+              <p className="muted">Payment secure — no one leaves until paid, and no one leaves with 2 people&apos;s money.</p>
+              <div className="modal-switch" aria-label="Switch wedding">
+                {weddings.map((x) => (
+                  <button key={x.id} className={x.id === detailFor.id ? "btn btn-small" : "btn btn-ghost btn-small"}
+                    onClick={() => setDetailFor(x)}>
+                    {x.bride_name} &amp; {x.groom_name}
+                  </button>
+                ))}
+              </div>
+              <p style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                <a className="btn" target="_blank" rel="noreferrer" href={mapsHref(detailFor)}>Open in Google Maps</a>
+                <button className="btn btn-ghost" onClick={() => setDetailFor(null)}>Back to invitations</button>
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** "Have a link or code?" finder. variant "band" = dark homepage band, "small" = light card. */
+export function InvitationFinder({ variant = "small" }: { variant?: "band" | "small" }) {
+  const router = useRouter();
+  const [code, setCode] = useState("");
+  const [codeMsg, setCodeMsg] = useState("");
+
+  function findInvitation(e: any) {
+    e.preventDefault();
+    const raw = code.trim();
+    if (!raw) return setCodeMsg("Paste your invitation link, or type your code.");
+    const fromLink = raw.match(/\/invite\/([^/?#\s]+)/);
+    const token = fromLink ? fromLink[1] : raw.replace(/\s+/g, "");
+    if (token.length < 6) return setCodeMsg("That looks too short — paste the full link we sent you.");
+    router.push(`/invite/${encodeURIComponent(token)}`);
+  }
+
+  if (variant === "band") {
+    return (
+      <div className="code-lookup" id="open-invitation">
+        <div>
+          <h3>Have a link or code?</h3>
+          <p>
+            Paste the personal invitation link we sent you, or type the code on your invitation, and open it — your
+            door scan and your sooryo, safe in your hands.
+          </p>
+        </div>
+        <form className="code-form" onSubmit={findInvitation}>
+          <input
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            placeholder="Paste your link or type your code"
+            aria-label="Invitation link or code"
+          />
+          <button className="btn" type="submit">Find</button>
+          {codeMsg && <p className="code-msg">{codeMsg}</p>}
+        </form>
+      </div>
+    );
+  }
+
+  return (
+    <div className="finder-card" id="open-invitation">
+      <h3>Have a link or code?</h3>
+      <p className="muted">Paste the link we sent you, or type your code.</p>
+      <form className="finder-form" onSubmit={findInvitation}>
+        <input
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          placeholder="Paste your link or type your code"
+          aria-label="Invitation link or code"
+        />
+        <button className="btn" type="submit">Find</button>
+      </form>
+      {codeMsg && <p className="error" role="status">{codeMsg}</p>}
+    </div>
+  );
+}

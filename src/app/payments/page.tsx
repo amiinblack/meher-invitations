@@ -1,0 +1,408 @@
+"use client";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { browserClient } from "@/lib/supabase";
+import { Icon } from "@/components/Artwork";
+import { dedupeWeddings, fmtDateSafe, safeTime } from "@/lib/wedding-shared";
+
+const FIVE_MINUTES = 5 * 60;
+
+function fmtClock(totalSeconds: number) {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  const mm = h > 0 ? String(m).padStart(2, "0") : String(m);
+  return `${h > 0 ? `${h}:` : ""}${mm}:${String(sec).padStart(2, "0")}`;
+}
+function fmtTime(iso: string) {
+  return fmtDateSafe(iso, {
+    day: "numeric", month: "short", hour: "numeric", minute: "2-digit", second: "2-digit",
+  });
+}
+function money(cents: any) {
+  return `$${((Number(cents) || 0) / 100).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+}
+
+type Filter = "waiting" | "late" | "paid" | "all";
+
+/**
+ * Payments page (admin only): who has requested, who is still waiting,
+ * who is getting late against the 5-minute promise, and Mark paid.
+ * The site records requests — you send each guest's money yourself,
+ * then mark them paid here. No one leaves until paid.
+ */
+export default function PaymentsPage() {
+  const [session, setSession] = useState<any>(null);
+  const [authLoaded, setAuthLoaded] = useState(false);
+  const [weddings, setWeddings] = useState<any[]>([]);
+  const [selected, setSelected] = useState<string>("all");
+  const [payouts, setPayouts] = useState<any[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState("");
+  const [filter, setFilter] = useState<Filter>("waiting");
+  const [now, setNow] = useState(Date.now());
+  const [confirmId, setConfirmId] = useState<string>("");
+  const [busyId, setBusyId] = useState<string>("");
+  const [msg, setMsg] = useState("");
+  const [copiedId, setCopiedId] = useState<string>("");
+  const sessionRef = useRef<any>(null);
+  sessionRef.current = session;
+
+  // Same Google sign-in pattern as Admin/Door.
+  const [authError, setAuthError] = useState("");
+  useEffect(() => {
+    const supabase = browserClient();
+    if (!supabase) { setAuthError("Sign-in is not available right now. Please refresh and try again."); setAuthLoaded(true); return; }
+    supabase.auth.getSession()
+      .then(({ data }) => { setSession(data.session); setAuthLoaded(true); })
+      .catch(() => { setAuthError("Could not check sign-in. Please refresh and try again."); setAuthLoaded(true); });
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => { setSession(s); setAuthLoaded(true); });
+    return () => sub.subscription.unsubscribe();
+  }, []);
+
+  // Timers tick every second.
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  // Wedding selector: real weddings from the API (house four are seeded there).
+  useEffect(() => {
+    if (!session) return;
+    (async () => {
+      try {
+        const r = await fetch("/api/weddings");
+        const d = await r.json().catch(() => ({}));
+        if (d.error) { setError("Could not load weddings. Please refresh."); return; }
+        const list = dedupeWeddings(Array.isArray(d.weddings) ? d.weddings : []);
+        setWeddings(list);
+        const saved = window.localStorage.getItem("payments-wedding-id") || "all";
+        setSelected(saved === "all" || list.some((w: any) => w.id === saved) ? saved : "all");
+      } catch {
+        setError("Could not load weddings. Please refresh.");
+      }
+    })();
+  }, [session]);
+
+  const loadPayouts = useCallback(async () => {
+    const s = sessionRef.current;
+    if (!s) return;
+    try {
+      const qs = selected !== "all" ? `?wedding_id=${encodeURIComponent(selected)}` : "";
+      const r = await fetch(`/api/admin/payouts${qs}`, {
+        headers: { Authorization: `Bearer ${s.access_token}` },
+      });
+      const d = await r.json().catch(() => ({}));
+      if (d.error) {
+        setError(r.status === 401 || r.status === 403
+          ? "This Google account is not an approved admin. Sign out and sign in with the admin account."
+          : d.error);
+      } else {
+        setError("");
+        setPayouts(d.payouts || []);
+      }
+    } catch {
+      setError("Network error — check your connection. The list keeps trying every 15 seconds.");
+    } finally {
+      setLoaded(true);
+    }
+  }, [selected]);
+
+  // Load now, then auto-refresh every 15 seconds.
+  useEffect(() => {
+    if (!session) return;
+    loadPayouts();
+    const t = setInterval(loadPayouts, 15000);
+    return () => clearInterval(t);
+  }, [session, loadPayouts]);
+
+  async function signIn() {
+    const supabase = browserClient();
+    if (!supabase) { setAuthError("Sign-in is not available right now. Please refresh and try again."); return; }
+    // Same redirect as Admin (the one approved in Supabase). After sign-in you
+    // land in Admin; tap Payments above to come back here, still signed in.
+    try {
+      await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: `${window.location.origin}/admin` },
+      });
+    } catch {
+      setAuthError("Could not open Google sign-in. Please try again.");
+    }
+  }
+
+  async function signOut() {
+    const supabase = browserClient();
+    try { await supabase?.auth.signOut(); } catch { /* still leave cleanly */ }
+    setSession(null);
+    setPayouts([]);
+    setLoaded(false);
+    window.location.href = "/";
+  }
+
+  function stateOf(p: any) {
+    const created = safeTime(p.created_at);
+    const elapsed = created === null ? 0 : Math.max(0, (now - created) / 1000);
+    if (p.status === "paid") return { kind: "paid" as const, elapsed };
+    if (elapsed > FIVE_MINUTES) return { kind: "late" as const, elapsed, lateBy: elapsed - FIVE_MINUTES };
+    // Spec: 2:00 or less left = getting late.
+    if (FIVE_MINUTES - elapsed <= 120) return { kind: "getting-late" as const, elapsed, left: FIVE_MINUTES - elapsed };
+    return { kind: "waiting" as const, elapsed, left: FIVE_MINUTES - elapsed };
+  }
+
+  const summary = useMemo(() => {
+    let waiting = 0, urgent = 0, paid = 0, waitingCents = 0;
+    for (const p of payouts) {
+      const st = stateOf(p);
+      if (st.kind === "paid") paid++;
+      else {
+        waiting++;
+        waitingCents += p.amount_cents || 0;
+        if (st.kind === "late" || st.kind === "getting-late") urgent++;
+      }
+    }
+    return { waiting, urgent, paid, waitingCents };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [payouts, now]);
+
+  const visible = useMemo(() => {
+    const waiting = payouts
+      .filter((p) => p.status !== "paid")
+      .sort((a, b) => (safeTime(a.created_at) ?? 0) - (safeTime(b.created_at) ?? 0));
+    const paid = payouts
+      .filter((p) => p.status === "paid")
+      .sort((a, b) => (safeTime(b.paid_at || b.created_at) ?? 0) - (safeTime(a.paid_at || a.created_at) ?? 0));
+    if (filter === "waiting") return waiting;
+    if (filter === "late") return waiting.filter((p) => stateOf(p).kind === "late");
+    if (filter === "paid") return paid;
+    return [...waiting, ...paid];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [payouts, filter, now]);
+
+  async function markPaid(p: any, paid: boolean) {
+    setBusyId(p.id);
+    try {
+      const r = await fetch(`/api/admin/payouts/${p.id}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session?.access_token || ""}`,
+        },
+        body: JSON.stringify({ paid }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (d.error) setMsg(`Not saved: ${d.error}`);
+      else {
+        setMsg(paid
+          ? `${p.guest_name || p.holder_name} marked Paid — ${money(p.amount_cents)} to ${p.phone}.`
+          : `${p.guest_name || p.holder_name} moved back to waiting.`);
+        setConfirmId("");
+        await loadPayouts();
+      }
+    } catch {
+      setMsg("Network error — check your connection and try again.");
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  async function copyNumber(p: any) {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("no clipboard");
+      await navigator.clipboard.writeText(p.phone);
+      setCopiedId(p.id);
+      setMsg("Number copied.");
+      setTimeout(() => setCopiedId(""), 2000);
+    } catch {
+      setMsg("Could not copy automatically — press and hold the number to copy it.");
+    }
+  }
+
+  const FILTERS: { key: Filter; label: string }[] = [
+    { key: "waiting", label: `Waiting (${summary.waiting})` },
+    { key: "late", label: "Late" },
+    { key: "paid", label: `Paid (${summary.paid})` },
+    { key: "all", label: "All" },
+  ];
+
+  return (
+    <main className="wrap">
+      <section className="page-head">
+        <p className="eyebrow">Payments</p>
+        <h1>Every guest paid <em>in five minutes</em></h1>
+        <p className="muted">
+          The family holds the money safely until we pay the guests ourselves. No one leaves until paid.
+        </p>
+      </section>
+
+      {!authLoaded && <p className="center muted">Loading…</p>}
+
+      {authLoaded && !session && (
+        <section className="card center">
+          <h3>Sign in to see payments</h3>
+          <p className="muted">
+            Sign in with Google. Only approved admin emails can see payment requests.
+            After sign-in you land in Admin — tap <b>Payments</b> above to come back here.
+          </p>
+          {authError && <p className="error" role="alert">{authError}</p>}
+          <p><button className="btn" onClick={signIn}>Sign in with Google</button></p>
+        </section>
+      )}
+
+      {authLoaded && session && (
+        <>
+          <p className="center muted">
+            {session.user?.email}{" "}
+            <button className="btn btn-ghost btn-small" onClick={signOut}>Sign out</button>
+          </p>
+          {msg && <p className="admin-msg" role="status">{msg}</p>}
+          {error && <p className="error center" role="alert">{error}</p>}
+
+          <label htmlFor="payments-wedding">Wedding</label>
+          <select
+            id="payments-wedding"
+            value={selected}
+            onChange={(e) => {
+              setSelected(e.target.value);
+              window.localStorage.setItem("payments-wedding-id", e.target.value);
+              setLoaded(false);
+            }}
+          >
+            <option value="all">All weddings</option>
+            {weddings.map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.bride_name} &amp; {w.groom_name} — {fmtDateSafe(w.starts_at, { day: "numeric", month: "long", year: "numeric" })}{w.venue ? ` · ${w.venue}` : ""}
+              </option>
+            ))}
+          </select>
+
+          <section className="stats-row payments-stats" aria-label="Payment summary">
+            <div className="stat"><b>{summary.waiting}</b><span>Waiting</span></div>
+            <div className="stat"><b>{summary.urgent}</b><span>Getting late / Late</span></div>
+            <div className="stat"><b>{summary.paid}</b><span>Paid</span></div>
+            <div className="stat"><b>{money(summary.waitingCents)}</b><span>Amount waiting</span></div>
+          </section>
+
+          <div className="payments-filters" role="group" aria-label="Filter payment requests">
+            {FILTERS.map((f) => (
+              <button
+                key={f.key}
+                className={filter === f.key ? "btn btn-small" : "btn btn-ghost btn-small"}
+                onClick={() => setFilter(f.key)}
+                aria-pressed={filter === f.key}
+              >
+                {f.label}
+              </button>
+            ))}
+            <button className="btn btn-ghost btn-small" onClick={loadPayouts}>Refresh now</button>
+          </div>
+
+          {!loaded && <p className="center muted">Loading payments…</p>}
+
+          {loaded && visible.length === 0 && (
+            <section className="card center">
+              <p className="muted">
+                {filter === "waiting" && "No one is waiting. Every guest who asked has been paid."}
+                {filter === "late" && "No late requests. The five-minute rule is holding."}
+                {filter === "paid" && "No one paid yet. When you send a guest their money and mark them paid, they will show here."}
+                {filter === "all" && "No payment requests yet. When guests request their sooryo, each request appears here with its five-minute timer."}
+              </p>
+            </section>
+          )}
+
+          {visible.map((p) => {
+            const st = stateOf(p);
+            const tookSeconds = safeTime(p.paid_at) !== null && safeTime(p.created_at) !== null
+              ? Math.max(0, ((safeTime(p.paid_at) as number) - (safeTime(p.created_at) as number)) / 1000)
+              : 0;
+            return (
+              <article key={p.id} className={`card payout-card payout-${st.kind}`}>
+                <div className="payout-top">
+                  <div>
+                    <b className="payout-name">{p.guest_name || p.holder_name}</b>
+                    <div className="muted">
+                      {p.wedding_label}{p.wedding_venue ? ` · ${p.wedding_venue}` : ""}
+                      {p.guest_code ? ` · code ${p.guest_code}` : ""}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="payout-amount">{money(p.amount_cents)}</div>
+                    <span className={`badge payout-pill payout-pill-${st.kind}`}>
+                      {st.kind === "waiting" && "Waiting"}
+                      {st.kind === "getting-late" && "Getting late"}
+                      {st.kind === "late" && `LATE by ${fmtClock(st.lateBy)}`}
+                      {st.kind === "paid" && (tookSeconds > FIVE_MINUTES ? "Paid late" : "Paid")}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="payout-timer" aria-label="Five minute timer">
+                  {st.kind === "waiting" && (
+                    <><b>{fmtClock(st.left)}</b> left · waiting {fmtClock(st.elapsed)}</>
+                  )}
+                  {st.kind === "getting-late" && (
+                    <><b>{fmtClock(st.left)}</b> left — getting late · waiting {fmtClock(st.elapsed)}</>
+                  )}
+                  {st.kind === "late" && (
+                    <><b>LATE by {fmtClock(st.lateBy)}</b> · waiting {fmtClock(st.elapsed)}</>
+                  )}
+                  {st.kind === "paid" && (
+                    <><Icon name="check" size={20} /> <b>{tookSeconds > FIVE_MINUTES ? `Paid late · paid in ${fmtClock(tookSeconds)}` : `Paid in ${fmtClock(tookSeconds)}`}</b>
+                      {p.paid_at ? ` · Paid ${fmtTime(p.paid_at)}` : ""}</>
+                  )}
+                </div>
+
+                <p className="payout-details">
+                  <b>{p.payment_type}</b> · holder {p.holder_name}<br />
+                  <span className="payout-phone">{p.phone}</span>{" "}
+                  <button className="btn btn-ghost btn-small" onClick={() => copyNumber(p)}>
+                    {copiedId === p.id ? "Copied" : "Copy number"}
+                  </button>
+                  <br />
+                  <span className="muted">
+                    Requested {fmtTime(p.created_at)}
+                    {p.paid_at ? ` · Paid ${fmtTime(p.paid_at)}` : ""}
+                  </span>
+                </p>
+
+                {p.status !== "paid" ? (
+                  confirmId === p.id ? (
+                    <div className="payout-confirm">
+                      <p>You sent {money(p.amount_cents)} to {p.phone}?</p>
+                      <p>
+                        <button className="btn" disabled={busyId === p.id} onClick={() => markPaid(p, true)}>
+                          {busyId === p.id ? "Saving…" : "Yes, paid"}
+                        </button>{" "}
+                        <button className="btn btn-ghost" disabled={busyId === p.id} onClick={() => setConfirmId("")}>
+                          Not yet
+                        </button>
+                      </p>
+                    </div>
+                  ) : (
+                    <p style={{ marginBottom: 0 }}>
+                      <button className="btn payout-mark-paid" onClick={() => setConfirmId(p.id)}>
+                        Mark paid
+                      </button>
+                    </p>
+                  )
+                ) : (
+                  <p style={{ marginBottom: 0 }}>
+                    <span className="badge badge-filled">Paid</span>{" "}
+                    <button className="btn btn-ghost btn-small" disabled={busyId === p.id} onClick={() => markPaid(p, false)}>
+                      Undo Paid
+                    </button>
+                  </p>
+                )}
+              </article>
+            );
+          })}
+
+          <p className="center muted">
+            Payment secure — the family holds the money safely until we pay every guest.
+            No one leaves with 2 people&apos;s money.
+          </p>
+        </>
+      )}
+    </main>
+  );
+}

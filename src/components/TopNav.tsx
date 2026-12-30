@@ -4,9 +4,10 @@ import { usePathname } from "next/navigation";
 import { RingsIcon } from "./Artwork";
 
 const LINKS = [
-  { href: "/", label: "Invitation" },
+  { href: "/invitations", label: "Invitation" },
   { href: "/order", label: "Order" },
-  { href: "/admin#door", label: "Door" },
+  { href: "/door", label: "Door" },
+  { href: "/payments", label: "Payments", admin: true },
   { href: "/admin#make-invitations", label: "Make invitations", admin: true },
   { href: "/admin", label: "Admin", admin: true },
 ];
@@ -32,13 +33,17 @@ export default function TopNav() {
         <nav className="topnav-links" aria-label="Main">
           {LINKS.map((l) => {
             const active =
-              l.href === "/"
-                ? pathname === "/" || pathname.startsWith("/invite")
+              l.href === "/invitations"
+                ? pathname === "/invitations" || pathname.startsWith("/invite/")
                 : l.href === "/order"
                   ? pathname === "/order"
-                  : l.href === "/admin"
-                    ? pathname === "/admin"
-                    : false;
+                  : l.href === "/door"
+                    ? pathname === "/door"
+                    : l.href === "/payments"
+                      ? pathname === "/payments"
+                      : l.href === "/admin"
+                      ? pathname === "/admin"
+                      : false;
             return (
               <Link
                 key={l.href + l.label}

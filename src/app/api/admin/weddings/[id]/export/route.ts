@@ -6,7 +6,7 @@ import { csvEscape } from "@/lib/utils";
 export const dynamic = "force-dynamic";
 
 /** Admin: CSV export for one wedding. ?type=guests|payouts */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+async function GETHandler(req: NextRequest, { params }: { params: { id: string } }) {
   const admin = await requireAdmin(req);
   if (isError(admin)) return admin;
   const type = req.nextUrl.searchParams.get("type") || "guests";
@@ -35,4 +35,10 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       "Content-Disposition": `attachment; filename="${type}-${params.id}.csv"`,
     },
   });
+}
+
+// apiErrorWrapper: every API error is JSON, never an empty 500.
+export async function GET(...args: any[]) {
+  try { return await (GETHandler as any)(...args); }
+  catch (e) { console.error("GET src/app/api/admin/weddings/[id]/export/route.ts failed", e); return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 }); }
 }

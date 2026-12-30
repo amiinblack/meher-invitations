@@ -6,7 +6,7 @@ import { makeToken, makeCode } from "@/lib/utils";
 export const dynamic = "force-dynamic";
 
 /** Admin guest actions: checkin | undo_checkin | lock | unlock | regenerate */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+async function POSTHandler(req: NextRequest, { params }: { params: { id: string } }) {
   const admin = await requireAdmin(req);
   if (isError(admin)) return admin;
   const b = await req.json().catch(() => ({}));
@@ -30,7 +30,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   return NextResponse.json({ guest: data });
 }
 
-export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+async function DELETEHandler(req: NextRequest, { params }: { params: { id: string } }) {
   const admin = await requireAdmin(req);
   if (isError(admin)) return admin;
   const supabase = serviceClient();
@@ -43,4 +43,14 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   await audit(guest.wedding_id, admin.email, "guest_deleted", guest.name || guest.code);
   return NextResponse.json({ ok: true });
+}
+
+// apiErrorWrapper: every API error is JSON, never an empty 500.
+export async function POST(...args: any[]) {
+  try { return await (POSTHandler as any)(...args); }
+  catch (e) { console.error("POST src/app/api/admin/guests/[id]/route.ts failed", e); return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 }); }
+}
+export async function DELETE(...args: any[]) {
+  try { return await (DELETEHandler as any)(...args); }
+  catch (e) { console.error("DELETE src/app/api/admin/guests/[id]/route.ts failed", e); return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 }); }
 }

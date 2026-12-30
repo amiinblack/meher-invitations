@@ -421,3 +421,111 @@ td, th { border-bottom: 1px solid var(--border); padding: 9px 6px; text-align: l
 .badge-notfilled{background:#fdf3e3;color:#8a5a00;border:1px solid #e5c07b}
 .pay-control{border:2px solid #0b6b3a;border-radius:16px;padding:16px;margin:16px 0;background:#f4fbf6}
 .pay-control h4{margin-top:0;color:#0b3d24}
+
+/* Invitations page (only invitations) + small finder */
+.invitations-section { padding-top: 44px; }
+.finder-card {
+  margin: 40px auto 0; max-width: 640px; text-align: center;
+  border: 1px solid var(--border); border-radius: 24px; padding: 26px 28px;
+  background: var(--pale-2); box-shadow: var(--shadow-sm);
+}
+.finder-card h3 { font-size: 1.6rem; margin: 0 0 6px; }
+.finder-card p { margin: 0 0 16px; }
+.finder-form { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.finder-form input { flex: 1 1 240px; margin: 0; }
+
+/* Door page */
+.door-panel { margin-top: 20px; }
+.door-actions { display: flex; gap: 12px; flex-wrap: wrap; }
+.door-actions .btn { flex: 1 1 160px; }
+.door-result { margin-top: 22px; border-radius: 20px; padding: 22px 24px; text-align: center; border: 1.5px solid var(--border); background: var(--pale-2); }
+.door-result.ok { border-color: var(--green); background: #e6f4ec; }
+.door-result.warn { border-color: var(--gold); background: #fbf4dd; }
+.door-result.bad { border-color: #e5a49d; background: #fdf0ee; }
+.door-result-name { font-family: var(--serif); font-size: 1.9rem; font-weight: 700; line-height: 1.15; margin: 0 0 8px; color: var(--ink); }
+.door-result p { margin: 6px 0; }
+
+/* Admin: invitations made — each guest's own photo + private two scans */
+.invitation-row { display: flex; gap: 18px; align-items: flex-start; }
+.invitation-row-main { flex: 1; min-width: 0; }
+.invite-thumb {
+  flex: none; width: 168px; border: 1px solid var(--gold-soft); border-radius: 18px;
+  overflow: hidden; box-shadow: var(--shadow-sm); background: #fff;
+}
+.invite-thumb-design { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; }
+.invite-thumb-strip { background: linear-gradient(165deg, var(--green), var(--green-deep)); color: #fff; padding: 10px 10px 12px; text-align: center; }
+.invite-thumb-dear { font-family: var(--serif); font-weight: 700; font-size: 0.98rem; line-height: 1.2; margin-bottom: 8px; }
+.invite-thumb-scans { display: flex; justify-content: center; gap: 12px; }
+.invite-thumb-scans figure { margin: 0; }
+.invite-thumb-scans img { width: 58px; height: 58px; background: #fff; border-radius: 9px; padding: 3px; display: block; cursor: zoom-in; }
+.invite-thumb-scans figcaption { font-size: 0.68rem; font-weight: 700; letter-spacing: .04em; margin-top: 4px; }
+.invite-thumb-scan-loading {
+  width: 58px; height: 58px; display: grid; place-items: center;
+  background: rgba(255,255,255,.18); border-radius: 9px; color: #fff;
+}
+@media (max-width: 560px) {
+  .invitation-row { flex-direction: column; }
+  .invite-thumb { width: 200px; margin: 0 auto; }
+}
+
+/* Payments page (admin): 5-minute promise timers */
+.payments-stats { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 560px) { .payments-stats { grid-template-columns: repeat(2, 1fr); } }
+.payments-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 6px; }
+.payout-card { border-width: 1.5px; }
+.payout-card.payout-waiting { border-color: var(--green); }
+.payout-card.payout-getting-late { border-color: var(--gold); background: #fffdf4; }
+.payout-card.payout-late { border-color: #d92d20; background: #fff7f5; }
+.payout-card.payout-paid { opacity: 0.82; }
+.payout-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.payout-name { font-family: var(--serif); font-size: 1.6rem; line-height: 1.15; }
+.payout-amount { font-family: var(--serif); font-size: 2rem; font-weight: 700; color: var(--green); line-height: 1.1; flex: none; }
+.payout-timer {
+  margin: 14px 0; border-radius: 16px; padding: 14px 18px; text-align: center;
+  background: var(--pale-2); border: 1px solid var(--border); font-size: 1.05rem;
+}
+.payout-timer b { font-family: var(--serif); font-size: 1.7rem; color: var(--green); }
+.payout-getting-late .payout-timer { background: #fbf4dd; border-color: var(--gold); }
+.payout-getting-late .payout-timer b { color: #8a6d14; }
+.payout-late .payout-timer { background: #fdf0ee; border-color: #e5a49d; }
+.payout-late .payout-timer b { color: #b42318; }
+.payout-paid .payout-timer b { color: var(--green); }
+.payout-details { margin: 0 0 16px; }
+.payout-phone { font-size: 1.15rem; font-weight: 700; letter-spacing: .02em; }
+.payout-mark-paid { width: 100%; padding: 16px 30px; font-size: 1.05rem; }
+.payout-confirm { border: 1.5px solid var(--gold); background: #fbf4dd; border-radius: 16px; padding: 16px 18px; text-align: center; }
+.payout-confirm p { margin: 6px 0; }
+
+/* Round 2: crash safety + 360px fit (checker fixes) */
+html, body { overflow-x: hidden; }
+.hero-skeleton { background: linear-gradient(100deg, var(--pale-2) 40%, var(--pale) 50%, var(--pale-2) 60%); min-height: 120px; }
+.arch-card .hero-skeleton { min-height: 420px; }
+.awc-no-photo, .invite-thumb-no-photo {
+  display: grid; place-items: center; text-align: center;
+  background: linear-gradient(165deg, var(--pale), #fff);
+  color: var(--green-deep); font-family: var(--serif); font-weight: 700;
+  min-height: 120px; padding: 16px;
+}
+.invite-thumb-no-photo { aspect-ratio: 4 / 3; min-height: 0; }
+.payout-pill { margin-top: 6px; float: right; }
+.payout-pill-waiting { background: var(--green); color: #fff; }
+.payout-pill-getting-late { background: #fdf3e3; color: #8a5a00; border: 1px solid #e5c07b; }
+.payout-pill-late { background: #d92d20; color: #fff; }
+.payout-pill-paid { background: var(--pale); color: var(--green-deep); border: 1px solid var(--border); }
+.door-actions { flex-wrap: nowrap; }
+.door-actions .btn { flex: 1 1 0; min-width: 0; }
+.door-actions .btn:last-child { flex-grow: 1.4; }
+@media (max-width: 560px) {
+  .topnav-inner { padding: 10px 10px 8px; gap: 8px; }
+  .brand { gap: 8px; }
+  .brand-tile { width: 34px; height: 40px; }
+  .brand-name { font-size: 1.15rem; }
+  .brand-sub { font-size: 0.52rem; letter-spacing: 0.22em; }
+  .topnav-links { gap: 2px; overflow-x: visible; flex-wrap: nowrap; width: 100%; }
+  .topnav-links a {
+    flex: 1 1 auto; text-align: center; white-space: nowrap;
+    font-size: 0.68rem; padding: 7px 3px; letter-spacing: -0.01em;
+  }
+  .door-actions { gap: 8px; }
+  .door-actions .btn { padding-inline: 10px; }
+}

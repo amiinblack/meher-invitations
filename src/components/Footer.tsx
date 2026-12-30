@@ -14,21 +14,22 @@ export default function Footer() {
         </div>
         <nav className="footer-col" aria-label="Product">
           <h4>Product</h4>
-          <Link href="/">Invitation</Link>
+          <Link href="/invitations">Invitation</Link>
           <Link href="/#how-it-works">How it works</Link>
           <Link href="/#designs">Designs</Link>
           <Link href="/order">Order for your meher</Link>
         </nav>
         <nav className="footer-col" aria-label="Pages">
           <h4>Pages</h4>
-          <Link href="/#weddings">Weddings coming up</Link>
+          <Link href="/invitations">Weddings coming up</Link>
           <Link href="/#get-paid">Get paid</Link>
-          <Link href="/#open-invitation">Open my invitation</Link>
+          <Link href="/invitations#open-invitation">Open my invitation</Link>
         </nav>
         <nav className="footer-col" aria-label="Admin">
           <h4>Admin</h4>
           <Link href="/admin#make-invitations">Make invitations</Link>
-          <Link href="/admin#door">Door check-in</Link>
+          <Link href="/door">Door check-in</Link>
+          <Link href="/payments">Payments</Link>
           <Link href="/admin">Admin sign in</Link>
         </nav>
       </div>

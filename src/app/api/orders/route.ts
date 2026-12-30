@@ -6,7 +6,7 @@ import { normalizeSomaliPhone, organizerTotals } from "@/lib/utils";
 export const dynamic = "force-dynamic";
 
 /** Public: couple orders a meher invitation website. */
-export async function POST(req: NextRequest) {
+async function POSTHandler(req: NextRequest) {
   const b = await req.json().catch(() => ({}));
   if (!b.groom_name || !b.bride_name) {
     return NextResponse.json({ error: "Groom and bride names are required" }, { status: 400 });
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
 }
 
 /** Admin: orders inbox. */
-export async function GET(req: NextRequest) {
+async function GETHandler(req: NextRequest) {
   const admin = await requireAdmin(req);
   if (isError(admin)) return admin;
   const supabase = serviceClient();
@@ -53,4 +53,14 @@ export async function GET(req: NextRequest) {
       ...o, totals: organizerTotals(o.amount_per_person_cents, o.number_of_people),
     })),
   });
+}
+
+// apiErrorWrapper: every API error is JSON, never an empty 500.
+export async function POST(...args: any[]) {
+  try { return await (POSTHandler as any)(...args); }
+  catch (e) { console.error("POST src/app/api/orders/route.ts failed", e); return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 }); }
+}
+export async function GET(...args: any[]) {
+  try { return await (GETHandler as any)(...args); }
+  catch (e) { console.error("GET src/app/api/orders/route.ts failed", e); return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 }); }
 }

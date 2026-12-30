@@ -6,7 +6,7 @@ import { organizerTotals, paymentIsOpen } from "@/lib/utils";
 export const dynamic = "force-dynamic";
 
 /** Admin: everything for ONE wedding — guests, payouts, dashboard, audit. */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+async function GETHandler(req: NextRequest, { params }: { params: { id: string } }) {
   const admin = await requireAdmin(req);
   if (isError(admin)) return admin;
   const supabase = serviceClient();
@@ -39,4 +39,10 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       checkedIn: (guests || []).filter((g: any) => g.checked_in_at).length,
     },
   });
+}
+
+// apiErrorWrapper: every API error is JSON, never an empty 500.
+export async function GET(...args: any[]) {
+  try { return await (GETHandler as any)(...args); }
+  catch (e) { console.error("GET src/app/api/admin/weddings/[id]/route.ts failed", e); return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 }); }
 }

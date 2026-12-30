@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
  * Guest photo/phone are stored for Admin and NEVER rendered into the
  * invitation photo or bottom strip — name only.
  */
-export async function POST(req: NextRequest, { params }: { params: { token: string } }) {
+async function POSTHandler(req: NextRequest, { params }: { params: { token: string } }) {
   const b = await req.json().catch(() => ({}));
   const supabase = serviceClient();
   const { data: guest } = await supabase.from("guests").select("*").or(`token.eq.${params.token.replace(/[^A-Za-z0-9_-]/g, "")},code.eq.${params.token.replace(/[^A-Za-z0-9_-]/g, "").toUpperCase()}`).maybeSingle();
@@ -43,4 +43,10 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   await audit(guest.wedding_id, "guest", "invitation_claimed", name);
   return NextResponse.json({ guest: { id: data.id, name: data.name, claimed: true } });
+}
+
+// apiErrorWrapper: every API error is JSON, never an empty 500.
+export async function POST(...args: any[]) {
+  try { return await (POSTHandler as any)(...args); }
+  catch (e) { console.error("POST src/app/api/invite/[token]/claim/route.ts failed", e); return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 }); }
 }
