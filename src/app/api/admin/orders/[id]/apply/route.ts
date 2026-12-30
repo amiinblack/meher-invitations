@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { serviceClient } from "@/lib/supabase";
 import { requireAdmin, isError, audit } from "@/lib/auth";
+import { checkPhotoUrl } from "@/lib/photo-url";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +28,10 @@ async function POSTHandler(req: NextRequest, { params }: { params: { id: string 
       venue_lng: order.venue_lng,
       message: order.message || "We invite you to our meher and wedding — welcome!",
       design_style: order.design_style,
-      design_photo_url: order.design_photo_url,
+      design_photo_url: (() => {
+        const c = checkPhotoUrl(order.design_photo_url, ["design-photos"], { allowLocalDesign: true });
+        return c.ok ? c.value : null;
+      })(),
       amount_per_person_cents: order.amount_per_person_cents,
       number_of_people: order.number_of_people,
       guest_limit: order.number_of_people,
@@ -39,9 +43,19 @@ async function POSTHandler(req: NextRequest, { params }: { params: { id: string 
     .select().single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  await supabase.from("meher_orders")
+  const { data: linked, error: linkError } = await supabase.from("meher_orders")
     .update({ status: "applied", applied_wedding_id: wedding.id, updated_at: new Date().toISOString() })
-    .eq("id", params.id);
+    .eq("id", params.id).is("applied_wedding_id", null).select("id").maybeSingle();
+  if (linkError || !linked) {
+    // The wedding exists but the order does not point at it (or a
+    // concurrent apply won). Say so honestly instead of reporting a
+    // clean apply that would create a duplicate wedding next time.
+    console.error("order apply link failed", linkError?.message);
+    return NextResponse.json(
+      { error: "Wedding was created but the order could not be marked applied. Check Admin weddings before applying again — do not apply twice.", wedding },
+      { status: 500 }
+    );
+  }
   await audit(wedding.id, admin.email, "order_applied", `${order.groom_name} & ${order.bride_name}`);
   return NextResponse.json({ wedding });
 }
@@ -54,6 +68,9 @@ async function PATCHHandler(req: NextRequest, { params }: { params: { id: string
   if (!["new", "contacted", "applied", "done"].includes(b.status)) {
     return NextResponse.json({ error: "Invalid status" }, { status: 400 });
   }
+  if (b.status === "applied") {
+    return NextResponse.json({ error: "Use Apply — create wedding to apply an order" }, { status: 400 });
+  }
   const supabase = serviceClient();
   const { data, error } = await supabase.from("meher_orders")
     .update({ status: b.status, updated_at: new Date().toISOString() }).eq("id", params.id).select().single();
@@ -65,6 +82,16 @@ async function DELETEHandler(req: NextRequest, { params }: { params: { id: strin
   const admin = await requireAdmin(req);
   if (isError(admin)) return admin;
   const supabase = serviceClient();
+  const { data: order, error: readError } = await supabase
+    .from("meher_orders").select("id,applied_wedding_id,status").eq("id", params.id).maybeSingle();
+  if (readError) return NextResponse.json({ error: "Order was NOT deleted — we could not check it. Please try again." }, { status: 500 });
+  if (!order) return NextResponse.json({ error: "Order not found" }, { status: 404 });
+  if (order.applied_wedding_id) {
+    return NextResponse.json(
+      { error: "Order was NOT deleted — it already created a wedding, and that link/history is kept." },
+      { status: 409 }
+    );
+  }
   const { error } = await supabase.from("meher_orders").delete().eq("id", params.id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ ok: true });

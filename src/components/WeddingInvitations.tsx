@@ -7,6 +7,7 @@ import {
   PERMANENT_WEDDINGS, mergeWeddings, weddingPhoto,
   fmtDateSafe, safeTime, daysToGo,
 } from "@/lib/wedding-shared";
+import { fetchJson } from "@/lib/http";
 
 export type Wedding = any;
 export { PERMANENT_WEDDINGS };
@@ -48,11 +49,10 @@ export function useWeddings() {
     let cancelled = false;
     (async () => {
       try {
-        const r = await fetch("/api/weddings");
-        const d = await r.json().catch(() => ({}));
+        const res = await fetchJson("/api/weddings", undefined, "Could not load invitations. Please refresh.");
         if (cancelled) return;
-        if (d.error) setError("Could not load invitations. Please refresh.");
-        else setWeddings(Array.isArray(d.weddings) ? d.weddings : []);
+        if (!res.ok || !Array.isArray(res.data.weddings)) setError("Could not load invitations. Please refresh.");
+        else setWeddings(res.data.weddings);
       } catch {
         if (!cancelled) setError("Could not load invitations. Please refresh.");
       } finally {

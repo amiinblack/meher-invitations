@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { serviceClient } from "@/lib/supabase";
 import { audit } from "@/lib/auth";
 import { normalizeSomaliPhone } from "@/lib/utils";
+import { checkPhotoUrl } from "@/lib/photo-url";
 
 export const dynamic = "force-dynamic";
 
@@ -57,6 +58,22 @@ async function POSTHandler(req: NextRequest, { params }: { params: { token: stri
     return NextResponse.json({ error: LOCKED_LINE }, { status: 403, headers: NO_STORE });
   }
 
+  // Guest photo may only be an upload into our own guest-photos
+  // bucket — never an arbitrary external/other-guest-bucket URL.
+  // (The stored path is 256-bit random, so holding the URL is the
+  // proof it came from this guest's upload.)
+  let photoUrl: string | null = guest.photo_url || null;
+  if (b.photo_url) {
+    const check = checkPhotoUrl(b.photo_url, ["guest-photos"], { label: "Your photo" });
+    if (!check.ok) {
+      return NextResponse.json(
+        { error: "Not saved — your photo did not upload properly. Please add the photo again, then tap Save." },
+        { status: 400, headers: NO_STORE }
+      );
+    }
+    photoUrl = check.value;
+  }
+
   const finalName = !guest.claimed && guest.name ? String(guest.name).trim() : name;
   const finalPhone = !guest.claimed && guest.phone ? normalizeSomaliPhone(String(guest.phone)) : phone;
 
@@ -71,7 +88,7 @@ async function POSTHandler(req: NextRequest, { params }: { params: { token: stri
       name: finalName,
       phone: finalPhone,
       claimed: true, details_locked: true,
-      photo_url: b.photo_url || guest.photo_url || null,
+      photo_url: photoUrl,
       party_size: Math.min(20, Math.max(1, Math.round(Number(b.party_size ?? guest.party_size ?? 1)))),
       updated_at: new Date().toISOString(),
     })

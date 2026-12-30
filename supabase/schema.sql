@@ -113,29 +113,45 @@ alter table public.meher_orders enable row level security;
 alter table public.audit_log enable row level security;
 
 -- ============ STORAGE BUCKETS ============
--- Public-read buckets for photos. Uploads happen server-side (service role).
+-- design-photos / couple-photos: public-read (they appear on invitations).
+-- guest-photos: PRIVATE. A guest's own photo is Admin-only and must
+-- never be readable by anyone holding/guessing a public URL. The app
+-- already stores guest photos under 256-bit random paths and shows
+-- them in Admin through short-lived signed URLs, so making the bucket
+-- private does not break Admin.
+--
+-- OWNER ACTION (one time, in Supabase Dashboard — code cannot do this):
+--   Storage -> guest-photos -> bucket settings -> turn OFF "Public bucket"
+-- or run exactly these two statements in the SQL Editor:
+--   update storage.buckets set public = false where id = 'guest-photos';
+--   -- and re-create the public-read policy below without guest-photos
+-- Until that is done, anyone with a guest photo's exact URL can open it
+-- (paths are unguessable, but the bucket is still public).
 
 insert into storage.buckets (id, name, public)
 values
   ('design-photos', 'design-photos', true),
   ('couple-photos', 'couple-photos', true),
-  ('guest-photos', 'guest-photos', true)
-on conflict (id) do nothing;
+  ('guest-photos', 'guest-photos', false)
+on conflict (id) do update set public = excluded.public;
 
--- Public read for the three photo buckets.
+-- Public read for design/couple photos only — never guest photos.
 drop policy if exists "public read photos" on storage.objects;
 create policy "public read photos" on storage.objects
-  for select using (bucket_id in ('design-photos','couple-photos','guest-photos'));
+  for select using (bucket_id in ('design-photos','couple-photos'));
 
--- ============ OPTIONAL: prevent duplicate house weddings ============
--- The app already de-duplicates by couple names and seeds idempotently, so
--- this is belt-and-braces only. Run ONLY after deleting any existing
--- duplicate rows for these four couples (keep the earliest created_at per
--- couple, and move any guests first — deleting a wedding deletes its
--- guests), otherwise index creation fails.
--- create unique index if not exists weddings_house_couple_unique
---   on public.weddings (lower(trim(groom_name)), lower(trim(bride_name)))
---   where (lower(trim(groom_name)), lower(trim(bride_name))) in (
---     ('sultan','nafisa'), ('ahmed','hodan'),
---     ('yusuf','fadumo'), ('khalid','amina')
---   );
+-- ============ FUTURE (not required to deploy current code) ============
+-- House weddings are currently identified in code by exact seed match
+-- (names + venue + date + design-photo path), never by names alone.
+-- The durable fix is an explicit marker column, e.g.:
+--   alter table public.weddings add column if not exists house_key text;
+--   create unique index if not exists weddings_house_key_unique
+--     on public.weddings (house_key) where house_key is not null;
+-- then backfill house_key for the four seeded rows and switch the app
+-- to match on it. Do NOT add a unique index on couple names: a real
+-- customer couple can share names with a house couple.
+--
+-- Payment history protection is enforced in app code (delete guards).
+-- A future migration can harden it in the schema: change
+-- payout_requests / audit_log foreign keys from ON DELETE CASCADE to
+-- ON DELETE RESTRICT (audit_log.wedding_id to ON DELETE SET NULL).

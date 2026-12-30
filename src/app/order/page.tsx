@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import { fetchJson } from "@/lib/http";
+import { mogadishuInputToIso } from "@/lib/wedding-shared";
 
 const DESIGNS = [
   { value: "maroon", label: "Maroon" },
@@ -49,10 +51,9 @@ export default function OrderPage() {
       const fd = new FormData();
       fd.append("file", file);
       fd.append("bucket", "design-photos");
-      const r = await fetch("/api/upload", { method: "POST", body: fd });
-      const d = await r.json().catch(() => ({}));
-      if (d.url) { setDesignUrl(d.url); setMsg("Design photo added."); }
-      else setMsg(d.error || "Upload failed — please try again.");
+      const res = await fetchJson("/api/upload", { method: "POST", body: fd }, "Upload failed — please try again.");
+      if (res.ok && res.data.url) { setDesignUrl(res.data.url); setMsg("Design photo added."); }
+      else setMsg(res.error || "Upload failed — please try again.");
     } catch {
       setMsg("Upload failed — check your connection and try again.");
     } finally { setUploading(false); }
@@ -63,12 +64,11 @@ export default function OrderPage() {
     if (busy) return;
     setBusy(true); setMsg("");
     try {
-      const startsAt = form.starts_at ? new Date(form.starts_at) : null;
-      const r = await fetch("/api/orders", {
+      const res = await fetchJson("/api/orders", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           groom_name: form.groom_name, bride_name: form.bride_name,
-          starts_at: startsAt && Number.isFinite(startsAt.getTime()) ? startsAt.toISOString() : null,
+          starts_at: mogadishuInputToIso(form.starts_at),
           hotel: form.hotel, location_text: form.location_text,
           venue_lat: gps?.lat ?? null, venue_lng: gps?.lng ?? null,
           design_style: form.design_style, design_photo_url: designUrl || null,
@@ -78,8 +78,12 @@ export default function OrderPage() {
           contact_name: form.contact_name, contact_phone: form.contact_phone,
         }),
       });
-      const d = await r.json().catch(() => ({}));
-      setMsg(d.error || "Order received. We will contact you. Payment secure — the family holds the money, we pay the guests.");
+      if (!res.ok || !res.data.order?.id) {
+        // Never claim the order arrived when the server did not save it.
+        setMsg(res.error || "Order was NOT received — please tap Send order again.");
+        return;
+      }
+      setMsg("Order received. We will contact you. Payment secure — the family holds the money, we pay the guests.");
     } catch {
       setMsg("Could not send your order — check your connection and try again.");
     } finally {

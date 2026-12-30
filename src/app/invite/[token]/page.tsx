@@ -3,9 +3,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { downloadInvitationPhoto, shareInvitationPhoto, INSET_ERROR_LINE } from "@/lib/invitation-photo";
 import { weddingPhoto, couplePhoto, fmtDateSafe, safeTime } from "@/lib/wedding-shared";
+import { fetchJson } from "@/lib/http";
 
+/**
+ * Keyed by token: opening a different invitation link remounts the
+ * whole page, so guest A's name/phone/photo/scans can never be shown
+ * or submitted under guest B's token.
+ */
 export default function InvitePage({ params }: { params: { token: string } }) {
-  const token = params.token;
+  return <InvitePageInner key={params.token} token={params.token} />;
+}
+
+function InvitePageInner({ token }: { token: string }) {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   const [doorQr, setDoorQr] = useState("");
@@ -27,11 +36,18 @@ export default function InvitePage({ params }: { params: { token: string } }) {
   const load = useCallback(async (): Promise<any> => {
     const seq = ++loadSeq.current;
     try {
-      const r = await fetch(`/api/invite/${token}`, { cache: "no-store" });
-      const d = await r.json().catch(() => ({}));
+      const res = await fetchJson(`/api/invite/${encodeURIComponent(token)}`, { cache: "no-store" }, "Could not load your invitation. Please refresh.");
+      const d = res.data;
       if (seq !== loadSeq.current) return null; // a newer load (e.g. after Save) wins
-      if (d.error) { setError(d.error); return null; }
-      if (!d.guest || !d.wedding) { setError("Invitation not found"); return null; }
+      if (!res.ok || !d.guest || !d.wedding) {
+        // Keep an already-loaded invitation on screen through a
+        // transient failure; only a first load shows the error page.
+        setData((prev: any) => {
+          if (!prev) setError(res.error || "Invitation not found");
+          return prev;
+        });
+        return null;
+      }
       setError("");
       setData(d);
       // Prefill what Admin already wrote, so the guest only confirms.
@@ -63,9 +79,13 @@ export default function InvitePage({ params }: { params: { token: string } }) {
     return () => { clearInterval(t); window.removeEventListener("focus", onFocus); };
   }, [load]);
   useEffect(() => {
+    let cancelled = false;
     const url = `${window.location.origin}/invite/${token}`;
-    QRCode.toDataURL(url, { width: 320, margin: 1 }).then(setDoorQr).catch(() => {});
-    QRCode.toDataURL(`${url}#get-paid`, { width: 320, margin: 1 }).then(setPayQr).catch(() => {});
+    QRCode.toDataURL(url, { width: 320, margin: 1 })
+      .then((v) => { if (!cancelled) setDoorQr(v); }).catch(() => {});
+    QRCode.toDataURL(`${url}#get-paid`, { width: 320, margin: 1 })
+      .then((v) => { if (!cancelled) setPayQr(v); }).catch(() => {});
+    return () => { cancelled = true; };
   }, [token]);
 
   if (error) return <main className="wrap center"><h1>Invitation</h1><p className="error">{error}</p></main>;
@@ -105,10 +125,9 @@ export default function InvitePage({ params }: { params: { token: string } }) {
     try {
       const fd = new FormData();
       fd.append("file", file); fd.append("bucket", "guest-photos"); fd.append("token", token);
-      const r = await fetch("/api/upload", { method: "POST", body: fd });
-      const d = await r.json().catch(() => ({}));
-      if (d.url) { setPhotoUrl(d.url); setMsg("Your photo added. It will not be on the invitation photo."); }
-      else setMsg(d.error || "Upload failed — please try again.");
+      const res = await fetchJson("/api/upload", { method: "POST", body: fd }, "Upload failed — please try again.");
+      if (res.ok && res.data.url) { setPhotoUrl(res.data.url); setMsg("Your photo added. It will not be on the invitation photo."); }
+      else setMsg(res.error || "Upload failed — please try again.");
     } catch {
       setMsg("Upload failed — check your connection and try again.");
     } finally { setUploading(false); }
@@ -120,16 +139,16 @@ export default function InvitePage({ params }: { params: { token: string } }) {
     setSaving(true);
     setFormMsg("");
     try {
-      const r = await fetch(`/api/invite/${token}/claim`, {
+      const res = await fetchJson(`/api/invite/${encodeURIComponent(token)}/claim`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, phone, photo_url: photoUrl || null }),
-      });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok || d.error || !d.saved || !d.guest?.name) {
+      }, "Not saved — please tap Save again.");
+      const d = res.data;
+      if (!res.ok || d.error || !d.saved || !d.guest?.name) {
         // Honest failure INSIDE the form, where the guest is looking.
         // The typed name on the strip is only a preview until Save
         // succeeds — say so, keep the form and typed values for retry.
-        const line = d.error || "Not saved — please tap Save again.";
+        const line = res.error || d.error || "Not saved — please tap Save again.";
         setFormMsg(`${line} Your name on the invitation above is only a preview until it saves.`);
         setMsg(line);
         return;
@@ -160,13 +179,18 @@ export default function InvitePage({ params }: { params: { token: string } }) {
     if (requesting) return;
     setRequesting(true);
     try {
-      const r = await fetch(`/api/invite/${token}/payout`, {
+      const res = await fetchJson(`/api/invite/${encodeURIComponent(token)}/payout`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(pay),
-      });
-      const d = await r.json().catch(() => ({}));
-      setMsg(d.error || d.message || "Request success — wait 5 minutes to get paid");
-      if (!d.error) load();
+      }, "Request was NOT sent — please try again.");
+      const d = res.data;
+      if (!res.ok || !d.payout?.id) {
+        // A failed request must never read as "wait 5 minutes".
+        setMsg(res.error || d.error || "Request was NOT sent — please try again.");
+        return;
+      }
+      setMsg(d.message || "Request success — wait 5 minutes to get paid");
+      load();
     } catch {
       setMsg("Could not send your request — check your connection and try again.");
     } finally { setRequesting(false); }

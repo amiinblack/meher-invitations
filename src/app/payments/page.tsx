@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { browserClient } from "@/lib/supabase";
 import { Icon } from "@/components/Artwork";
 import { dedupeWeddings, fmtDateSafe, safeTime } from "@/lib/wedding-shared";
+import { fetchJson } from "@/lib/http";
 
 const FIVE_MINUTES = 5 * 60;
 
@@ -57,6 +58,9 @@ export default function PaymentsPage() {
   const [selected, setSelected] = useState<string>("all");
   const [payouts, setPayouts] = useState<any[]>([]);
   const [loaded, setLoaded] = useState(false);
+  // True only after a payout list really loaded. A failed load must
+  // never render "No one is waiting — every guest has been paid."
+  const [loadedOk, setLoadedOk] = useState(false);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<Filter>("waiting");
   const [signingIn, setSigningIn] = useState(false);
@@ -90,10 +94,9 @@ export default function PaymentsPage() {
     if (!session) return;
     (async () => {
       try {
-        const r = await fetch("/api/weddings");
-        const d = await r.json().catch(() => ({}));
-        if (d.error) { setError("Could not load weddings. Please refresh."); return; }
-        const list = dedupeWeddings(Array.isArray(d.weddings) ? d.weddings : []);
+        const res = await fetchJson("/api/weddings", undefined, "Could not load weddings. Please refresh.");
+        if (!res.ok || !Array.isArray(res.data.weddings)) { setError("Could not load weddings. Please refresh."); return; }
+        const list = dedupeWeddings(res.data.weddings);
         setWeddings(list);
         const saved = window.localStorage.getItem("payments-wedding-id") || "all";
         // A remembered id may be a duplicate row of a wedding now shown
@@ -118,19 +121,20 @@ export default function PaymentsPage() {
     const seq = ++payoutsSeq.current;
     try {
       const qs = forSelected !== "all" ? `?wedding_id=${encodeURIComponent(forSelected)}` : "";
-      const r = await fetch(`/api/admin/payouts${qs}`, {
+      const res = await fetchJson(`/api/admin/payouts${qs}`, {
         headers: { Authorization: `Bearer ${s.access_token}` },
-      });
-      const d = await r.json().catch(() => ({}));
+      }, "Could not load payments. Please try again.");
       // Wedding switched (or a newer load started): this answer is stale.
       if (seq !== payoutsSeq.current || selectedRef.current !== forSelected) return;
-      if (d.error) {
-        setError(r.status === 401 || r.status === 403
+      if (!res.ok || !Array.isArray(res.data.payouts)) {
+        // Keep the previous list on screen; a failure is not "all paid".
+        setError(res.status === 401 || res.status === 403
           ? "This Google account is not an approved admin. Sign out and sign in with the admin account."
-          : d.error);
+          : res.error || "Could not load payments. Please try again.");
       } else {
         setError("");
-        setPayouts(d.payouts || []);
+        setPayouts(res.data.payouts);
+        setLoadedOk(true);
       }
     } catch {
       if (seq !== payoutsSeq.current || selectedRef.current !== forSelected) return;
@@ -173,6 +177,7 @@ export default function PaymentsPage() {
     setSession(null);
     setPayouts([]);
     setLoaded(false);
+    setLoadedOk(false);
     window.location.href = "/";
   }
 
@@ -204,17 +209,18 @@ export default function PaymentsPage() {
     if (busyId) return;
     setBusyId(p.id);
     try {
-      const r = await fetch(`/api/admin/payouts/${p.id}`, {
+      const res = await fetchJson(`/api/admin/payouts/${p.id}`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${session?.access_token || ""}`,
         },
         body: JSON.stringify({ paid }),
-      });
-      const d = await r.json().catch(() => ({}));
-      if (d.error) setMsg(`Not saved: ${d.error}`);
-      else {
+      }, "Not saved — please try again.");
+      const d = res.data;
+      if (!res.ok || d.payout?.status !== (paid ? "paid" : "requested")) {
+        setMsg(`Not saved: ${res.error || "this payment was not updated. Please try again."}`);
+      } else {
         setMsg(paid
           ? `${p.guest_name || p.holder_name} marked Paid — ${money(p.amount_cents)} to ${p.phone}.`
           : `${p.guest_name || p.holder_name} moved back to waiting.`);
@@ -293,6 +299,7 @@ export default function PaymentsPage() {
               setError("");
               setConfirmId("");
               setLoaded(false);
+              setLoadedOk(false);
             }}
           >
             <option value="all">All weddings</option>
@@ -303,7 +310,7 @@ export default function PaymentsPage() {
             ))}
           </select>
 
-          {!loaded ? (
+          {!loaded || !loadedOk ? (
             <section className="stats-row payments-stats" aria-label="Loading payment summary" aria-busy="true">
               {[0,1,2,3].map((i) => (
                 <div className="stat" key={i} aria-hidden="true">
@@ -353,7 +360,7 @@ export default function PaymentsPage() {
             </div>
           )}
 
-          {loaded && visible.length === 0 && (
+          {loaded && loadedOk && !error && visible.length === 0 && (
             <section className="card center">
               <p className="muted">
                 {filter === "waiting" && "No one is waiting. Every guest who asked has been paid."}

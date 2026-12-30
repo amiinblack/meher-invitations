@@ -3,6 +3,7 @@ import { serviceClient } from "@/lib/supabase";
 import { requireAdmin, isError } from "@/lib/auth";
 import { organizerTotals, paymentIsOpen } from "@/lib/utils";
 import { resolveWeddingGroup } from "@/lib/wedding-group";
+import { storageObjectPath } from "@/lib/photo-url";
 
 export const dynamic = "force-dynamic";
 
@@ -39,13 +40,27 @@ async function GETHandler(req: NextRequest, { params }: { params: { id: string }
   if (payoutsError) return NextResponse.json({ error: "Could not load payments for this wedding. Please refresh." }, { status: 500, headers: { "Cache-Control": "no-store" } });
   if (auditError) return NextResponse.json({ error: "Could not load this wedding's history. Please refresh." }, { status: 500, headers: { "Cache-Control": "no-store" } });
 
+  // Guest photos are Admin-only: hand Admin a short-lived signed URL
+  // for each one instead of the stored public URL. This keeps working
+  // when the owner makes the guest-photos bucket private (see
+  // supabase/schema.sql) and never exposes a permanent public link.
+  const guestsWithPhotos = await Promise.all(
+    (guests || []).map(async (g: any) => {
+      const path = g.photo_url ? storageObjectPath(g.photo_url, "guest-photos") : null;
+      if (!path) return g;
+      const { data: signed } = await supabase.storage
+        .from("guest-photos").createSignedUrl(path, 60 * 60);
+      return signed?.signedUrl ? { ...g, photo_url: signed.signedUrl } : g;
+    })
+  );
+
   const totals = organizerTotals(wedding.amount_per_person_cents, wedding.number_of_people);
   const requestedCents = (payouts || []).filter((p: any) => p.status === "requested").reduce((s: number, p: any) => s + p.amount_cents, 0);
   const paidCents = (payouts || []).filter((p: any) => p.status === "paid").reduce((s: number, p: any) => s + p.amount_cents, 0);
 
   return NextResponse.json({
     wedding: { ...wedding, payment_open: paymentIsOpen(wedding), duplicate_ids: groupIds },
-    guests: guests || [],
+    guests: guestsWithPhotos,
     payouts: payouts || [],
     audit: auditLog || [],
     dashboard: {

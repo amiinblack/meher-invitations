@@ -4,6 +4,7 @@ import Link from "next/link";
 import { browserClient } from "@/lib/supabase";
 import { Icon } from "@/components/Artwork";
 import { dedupeWeddings, fmtDateSafe, safeTime } from "@/lib/wedding-shared";
+import { fetchJson } from "@/lib/http";
 
 type DoorResult =
   | { kind: "welcome"; name: string; partySize: number }
@@ -51,10 +52,9 @@ export default function DoorPage() {
     if (!session) return;
     (async () => {
       try {
-        const r = await fetch("/api/weddings");
-        const d = await r.json().catch(() => ({}));
-        if (d.error) { setWeddingsError("Could not load weddings — check your connection and refresh."); return; }
-        const list = dedupeWeddings(Array.isArray(d.weddings) ? d.weddings : []);
+        const res = await fetchJson("/api/weddings", undefined, "Could not load weddings — check your connection and refresh.");
+        if (!res.ok || !Array.isArray(res.data.weddings)) { setWeddingsError("Could not load weddings — check your connection and refresh."); return; }
+        const list = dedupeWeddings(res.data.weddings);
         setWeddings(list);
         const saved = window.localStorage.getItem("door-wedding-id") || "";
         // A remembered id may be a duplicate row of a wedding now shown
@@ -100,20 +100,20 @@ export default function DoorPage() {
   }
 
   async function callDoor(checkin: boolean) {
-    const r = await fetch("/api/door", {
+    const res = await fetchJson("/api/door", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${session?.access_token || ""}`,
       },
       body: JSON.stringify({ wedding_id: selected, code: code.trim(), checkin }),
-    });
-    const d = await r.json().catch(() => ({}));
-    return { status: r.status, d };
+    }, "Something went wrong — try again.");
+    return { status: res.status, ok: res.ok, d: res.data, error: res.error };
   }
 
   function toResult(status: number, d: any): DoorResult {
-    if (d.guest) {
+    // A guest in a failed response is not a welcome/check-in.
+    if (status >= 200 && status < 300 && d.guest) {
       return d.guest.checked_in_at
         ? { kind: "already", name: d.guest.name, partySize: d.guest.party_size, at: d.guest.checked_in_at }
         : { kind: "welcome", name: d.guest.name, partySize: d.guest.party_size };
@@ -130,8 +130,8 @@ export default function DoorPage() {
     if (!selected || !code.trim() || busy) return;
     setBusy(true); setBusyKind("check");
     try {
-      const { status, d } = await callDoor(false);
-      setResult(toResult(status, d));
+      const { status, d, error } = await callDoor(false);
+      setResult(status === 0 ? { kind: "error", message: error } : toResult(status, d));
     } catch {
       setResult({ kind: "error", message: "Network error — check your connection and try again." });
     } finally {
@@ -147,8 +147,10 @@ export default function DoorPage() {
       const first = await callDoor(false);
       const firstResult = toResult(first.status, first.d);
       if (firstResult.kind !== "welcome") { setResult(firstResult); return; }
-      const { status, d } = await callDoor(true);
-      if (d.guest?.checked_in_at) {
+      const { status, ok, d, error } = await callDoor(true);
+      if (status === 0) {
+        setResult({ kind: "error", message: error });
+      } else if (ok && d.guest?.checked_in_at) {
         setResult({ kind: "checked-in", name: d.guest.name, partySize: d.guest.party_size, at: d.guest.checked_in_at });
         setCode("");
         codeRef.current?.focus();

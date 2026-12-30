@@ -35,13 +35,46 @@ export function coupleKey(w: WeddingLike): string {
   return `${normName(w.groom_name)}&${normName(w.bride_name)}`;
 }
 
+/** Pathname of a photo reference, ignoring any origin/query. */
+export function photoPath(v: unknown): string {
+  const raw = String(v ?? "").trim();
+  if (!raw) return "";
+  try { return new URL(raw).pathname; } catch { return raw.split(/[?#]/)[0]; }
+}
+
+function normVenue(v: unknown): string {
+  return String(v ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+/**
+ * Explicit house-seed identity (code-only marker, no schema column yet):
+ * a row is one of the four house weddings ONLY when couple names, venue,
+ * start instant AND design-photo path all exactly match the seed.
+ * A real wedding that merely shares the couple names — different date,
+ * venue or photo — is a different wedding: never grouped with, repaired
+ * over, or de-duplicated into the house wedding.
+ */
 export function permanentFor(w: WeddingLike): WeddingLike | undefined {
-  const k = coupleKey(w);
-  return PERMANENT_WEDDINGS.find((p) => coupleKey(p) === k);
+  if (!w) return undefined;
+  const t = safeTime(w.starts_at);
+  if (t === null) return undefined;
+  return PERMANENT_WEDDINGS.find((seed) =>
+    coupleKey(seed) === coupleKey(w) &&
+    normVenue(seed.venue) === normVenue(w.venue) &&
+    safeTime(seed.starts_at) === t &&
+    photoPath(seed.design_photo_url) !== "" &&
+    photoPath(seed.design_photo_url) === photoPath(w.design_photo_url)
+  );
 }
 
 export function isPermanentCouple(w: WeddingLike): boolean {
   return !!permanentFor(w);
+}
+
+/** Stable house-seed key, or null when this is not an exact house seed. */
+export function houseKey(w: WeddingLike): string | null {
+  const seed = permanentFor(w);
+  return seed ? `house|${seed.id}` : null;
 }
 
 /**
@@ -107,23 +140,29 @@ function sortByStart<T extends WeddingLike>(rows: T[]): T[] {
 }
 
 /**
- * Identity of one wedding across duplicate database rows. House couples
- * group by couple names ONLY (any date); other weddings by couple + start
- * time. Every duplicate row of the same wedding shares this key, so
- * invitations made under ANY of its rows belong to the same list.
+ * Identity of one wedding across duplicate database rows. ONLY exact
+ * house-seed duplicates group together (see permanentFor). Every real
+ * wedding is its own group keyed by its row id — a real wedding that
+ * differs in date, venue or photo (or even an identical-looking second
+ * order) is never grouped with another wedding, so guests, door and
+ * money can never cross between weddings.
  */
 export function weddingGroupKey(w: WeddingLike): string {
-  return isPermanentCouple(w)
-    ? `house|${coupleKey(w)}`
-    : `${coupleKey(w)}|${safeTime(w.starts_at) ?? "nodate"}`;
+  const house = houseKey(w);
+  if (house) return house;
+  if (w.id) return `wedding|${w.id}`;
+  // Display-only object with no row id yet: key on its full identity so
+  // two different weddings still never collapse into one.
+  return `wedding|noid|${coupleKey(w)}|${safeTime(w.starts_at) ?? "nodate"}|${normVenue(w.venue)}|${photoPath(w.design_photo_url)}`;
 }
 
 /**
  * De-duplicate wedding rows (see weddingGroupKey). The kept row carries
  * `invitation_count` summed across ALL duplicate rows and `duplicate_ids`
  * listing every row id in the group — invitations exist under duplicate
- * rows too, and Admin must find them where they were made, never lose
- * them behind de-duplication. House rows also get their own photo filled.
+ * house-seed rows too, and Admin must find them where they were made,
+ * never lose them behind de-duplication. Only exact house-seed
+ * duplicates collapse; every real wedding stays its own row.
  */
 export function dedupeWeddings<T extends WeddingLike>(rows: T[]): T[] {
   const ordered = [...rows].sort((a, b) => {
@@ -161,10 +200,49 @@ export function dedupeWeddings<T extends WeddingLike>(rows: T[]): T[] {
   return sortByStart(out);
 }
 
-/** Database weddings merged with the four house weddings, each exactly once. */
+/**
+ * Database weddings merged with the four house weddings, each exactly
+ * once. A house wedding counts as present only when an exact house-seed
+ * row is in the database — a real same-name wedding never hides it.
+ */
 export function mergeWeddings<T extends WeddingLike>(dbRows: T[]): (T | WeddingLike)[] {
   const db = dedupeWeddings(dbRows);
-  const names = new Set(db.map(coupleKey));
-  const missing = PERMANENT_WEDDINGS.filter((p) => !names.has(coupleKey(p)));
+  const present = new Set(db.map((w) => houseKey(w)).filter(Boolean));
+  const missing = PERMANENT_WEDDINGS.filter((p) => !present.has(houseKey(p)));
   return sortByStart([...db, ...missing]);
+}
+
+/* ---- Africa/Mogadishu wall-clock <-> instant (UTC+3, no DST) ---- */
+
+const MOGADISHU_OFFSET_MS = 3 * 60 * 60 * 1000;
+
+/**
+ * Instant -> value for <input type="datetime-local"> showing the
+ * Mogadishu wall-clock time. Feeding raw UTC digits to datetime-local
+ * shifted the wedding 3 hours earlier on every admin edit.
+ */
+export function mogadishuInputValue(iso: unknown): string {
+  const t = safeTime(iso);
+  if (t === null) return "";
+  return new Date(t + MOGADISHU_OFFSET_MS).toISOString().slice(0, 16);
+}
+
+/**
+ * datetime-local value (typed as Mogadishu wall-clock time) -> ISO
+ * instant. Exact inverse of mogadishuInputValue, whatever timezone the
+ * admin's browser is in. Returns null for empty/invalid input.
+ */
+export function mogadishuInputToIso(value: unknown): string | null {
+  const m = String(value ?? "").trim().match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/);
+  if (!m) return null;
+  const [, y, mo, d, h, mi, sec] = m;
+  const t = Date.UTC(+y, +mo - 1, +d, +h, +mi, +(sec || 0)) - MOGADISHU_OFFSET_MS;
+  // Reject overflowed fields (e.g. month 13 rolling into next year).
+  const back = new Date(t + MOGADISHU_OFFSET_MS);
+  if (
+    back.getUTCFullYear() !== +y || back.getUTCMonth() !== +mo - 1 ||
+    back.getUTCDate() !== +d || back.getUTCHours() !== +h ||
+    back.getUTCMinutes() !== +mi
+  ) return null;
+  return new Date(t).toISOString();
 }

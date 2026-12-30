@@ -2,89 +2,47 @@ import { NextRequest, NextResponse } from "next/server";
 import { serviceClient } from "@/lib/supabase";
 import { requireAdmin, isError, audit } from "@/lib/auth";
 import { organizerTotals, paymentIsOpen } from "@/lib/utils";
-import { PERMANENT_WEDDINGS, coupleKey, dedupeWeddings, safeTime } from "@/lib/wedding-shared";
+import { PERMANENT_WEDDINGS, dedupeWeddings, permanentFor } from "@/lib/wedding-shared";
+import { checkPhotoUrl } from "@/lib/photo-url";
 
 export const dynamic = "force-dynamic";
 
 /**
  * The 4 house weddings are always there AND fully manageable in Admin.
- * Idempotent seeding keyed by couple names ONLY (never date): check ->
- * insert -> recheck. Existing seeded rows still carrying the old 2026 date
- * are moved to the 2027 date; a missing photo is filled with that couple's
- * own design. Duplicate rows are only deleted when they hold no guests
- * (deleting a wedding cascades), and any delete failure is logged, never
- * silent. The response is de-duplicated either way.
+ * Seeding is INSERT-ONLY and runs on this public GET, so it must never
+ * delete or overwrite a row: a public read deleting data can cascade
+ * away a row that just received a guest or payout. A house wedding is
+ * present only when an exact house-seed row exists (names + venue +
+ * date + design-photo path — see permanentFor); a real same-name
+ * wedding never counts as the house wedding and is never touched.
+ * If two requests race and insert the same seed twice, the response
+ * de-duplicates the exact duplicates for display — rows are left alone.
  */
-
-/** A wedding row holding guests or payout requests must NEVER be deleted
- *  by seeding/dedupe — deleting cascades and would erase invitations. */
-async function holdsGuestsOrPayouts(supabase: ReturnType<typeof serviceClient>, weddingId: string): Promise<boolean> {
-  const [{ count: guests, error: gErr }, { count: payouts, error: pErr }] = await Promise.all([
-    supabase.from("guests").select("id", { count: "exact", head: true }).eq("wedding_id", weddingId),
-    supabase.from("payout_requests").select("id", { count: "exact", head: true }).eq("wedding_id", weddingId),
-  ]);
-  if (gErr || pErr) { console.error("holdsGuestsOrPayouts check failed", gErr?.message, pErr?.message); return true; }
-  return (guests ?? 0) > 0 || (payouts ?? 0) > 0;
-}
-
 async function ensurePermanentWeddings(supabase: ReturnType<typeof serviceClient>) {
-  for (const w of PERMANENT_WEDDINGS) {
-    try {
-      const { data: existing, error: readError } = await supabase
-        .from("weddings").select("id,groom_name,bride_name,starts_at,created_at,design_photo_url")
-        .order("created_at", { ascending: true });
-      if (readError) { console.error("ensurePermanentWeddings read failed", readError.message); continue; }
-      const same = (existing || []).filter((x: any) => coupleKey(x) === coupleKey(w));
-      if (same.length === 0) {
-        const { data: inserted, error: insertError } = await supabase.from("weddings").insert({
-          groom_name: w.groom_name, bride_name: w.bride_name, starts_at: w.starts_at,
-          venue: w.venue, location_text: w.location_text, design_style: w.design_style,
-          design_photo_url: w.design_photo_url, route_explanation: w.route_explanation,
-          amount_per_person_cents: 2000, number_of_people: 100, guest_limit: 100,
-          money_hidden: true, payment_open_manual: false,
-        }).select("id,created_at").single();
-        if (insertError || !inserted) {
-          console.error("ensurePermanentWeddings insert failed", insertError?.message);
-          continue;
-        }
-        // Recheck: a concurrent request may have inserted the same couple.
-        const { data: after } = await supabase
-          .from("weddings").select("id,groom_name,bride_name,created_at")
-          .order("created_at", { ascending: true });
-        const raced = (after || []).filter((x: any) => coupleKey(x) === coupleKey(w));
-        if (raced.length > 1 && raced[0].id !== inserted.id && !(await holdsGuestsOrPayouts(supabase, inserted.id))) {
-          const { error: delError } = await supabase.from("weddings").delete().eq("id", inserted.id);
-          if (delError) console.error("ensurePermanentWeddings duplicate delete failed", delError.message);
-        }
-        continue;
-      }
-      // Keep the earliest row; repair old seed date / missing photo on it.
-      const keep = same[0];
-      const patch: Record<string, unknown> = {};
-      const keepTime = safeTime(keep.starts_at);
-      const seedTime = safeTime(w.starts_at);
-      if (keepTime !== null && seedTime !== null && keepTime < seedTime &&
-          new Date(keepTime).getUTCFullYear() < 2027) {
-        patch.starts_at = w.starts_at;
-      }
-      if (!keep.design_photo_url && w.design_photo_url) patch.design_photo_url = w.design_photo_url;
-      if (Object.keys(patch).length) {
-        const { error: updError } = await supabase.from("weddings").update(patch).eq("id", keep.id);
-        if (updError) console.error("ensurePermanentWeddings repair failed", updError.message);
-      }
-      // Extra duplicate rows: delete only when they hold no guests AND no
-      // payout requests. Otherwise keep the row; response de-duplicates it.
-      for (const dup of same.slice(1)) {
-        if (await holdsGuestsOrPayouts(supabase, dup.id)) {
-          console.error(`Duplicate wedding ${dup.id} kept: it holds guests or payout requests; response de-duplicates it.`);
-          continue;
-        }
-        const { error: delError } = await supabase.from("weddings").delete().eq("id", dup.id);
-        if (delError) console.error("ensurePermanentWeddings duplicate delete failed", delError.message);
-      }
-    } catch (e) {
-      console.error("ensurePermanentWeddings failed", e);
+  try {
+    const { data: existing, error: readError } = await supabase
+      .from("weddings")
+      .select("id,groom_name,bride_name,starts_at,venue,design_photo_url");
+    if (readError) {
+      console.error("ensurePermanentWeddings read failed", readError.message);
+      return;
     }
+    const present = new Set(
+      (existing || []).map((x: any) => permanentFor(x)?.id).filter(Boolean)
+    );
+    for (const w of PERMANENT_WEDDINGS) {
+      if (present.has(w.id)) continue;
+      const { error: insertError } = await supabase.from("weddings").insert({
+        groom_name: w.groom_name, bride_name: w.bride_name, starts_at: w.starts_at,
+        venue: w.venue, location_text: w.location_text, design_style: w.design_style,
+        design_photo_url: w.design_photo_url, route_explanation: w.route_explanation,
+        amount_per_person_cents: 2000, number_of_people: 100, guest_limit: 100,
+        money_hidden: true, payment_open_manual: false,
+      });
+      if (insertError) console.error("ensurePermanentWeddings insert failed", insertError.message);
+    }
+  } catch (e) {
+    console.error("ensurePermanentWeddings failed", e);
   }
 }
 
@@ -125,8 +83,18 @@ async function POSTHandler(req: NextRequest) {
   if (!b.groom_name || !b.bride_name || !b.starts_at) {
     return NextResponse.json({ error: "Groom name, bride name and date are required" }, { status: 400 });
   }
-  const amount = Math.max(0, Math.round(Number(b.amount_per_person_cents ?? 2000)));
-  const people = Math.max(0, Math.round(Number(b.number_of_people ?? 100)));
+  const amountRaw = Number(b.amount_per_person_cents ?? 2000);
+  const peopleRaw = Number(b.number_of_people ?? 100);
+  const guestLimitRaw = Number(b.guest_limit ?? 0);
+  if (![amountRaw, peopleRaw, guestLimitRaw].every((n) => Number.isFinite(n) && n >= 0)) {
+    return NextResponse.json({ error: "Amount, people and guest limit must be numbers of 0 or more" }, { status: 400 });
+  }
+  const amount = Math.round(amountRaw);
+  const people = Math.round(peopleRaw);
+  const designPhoto = checkPhotoUrl(b.design_photo_url, ["design-photos"], { allowLocalDesign: true, label: "Design photo" });
+  if (!designPhoto.ok) return NextResponse.json({ error: designPhoto.error }, { status: 400 });
+  const couplePhoto = checkPhotoUrl(b.couple_photo_url, ["couple-photos", "design-photos"], { allowLocalDesign: true, label: "Couple photo" });
+  if (!couplePhoto.ok) return NextResponse.json({ error: couplePhoto.error }, { status: 400 });
   const supabase = serviceClient();
   const { data, error } = await supabase
     .from("weddings")
@@ -141,11 +109,11 @@ async function POSTHandler(req: NextRequest) {
       route_explanation: String(b.route_explanation || "").slice(0, 1000),
       message: String(b.message || "We invite you to our meher and wedding — welcome!").slice(0, 300),
       design_style: String(b.design_style || "emerald-arch").slice(0, 60),
-      design_photo_url: b.design_photo_url || null,
-      couple_photo_url: b.couple_photo_url || null,
+      design_photo_url: designPhoto.value,
+      couple_photo_url: couplePhoto.value,
       amount_per_person_cents: amount,
       number_of_people: people,
-      guest_limit: Math.max(0, Math.round(Number(b.guest_limit ?? 0))),
+      guest_limit: Math.round(guestLimitRaw),
       edit_lock_at: b.edit_lock_at || null,
       money_hidden: true,
       payment_open_manual: false,

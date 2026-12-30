@@ -2,11 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { serviceClient } from "@/lib/supabase";
 import { requireAdmin, isError } from "@/lib/auth";
 import { normalizeSomaliPhone, organizerTotals } from "@/lib/utils";
+import { checkPhotoUrl } from "@/lib/photo-url";
+import { clientIp, rateLimit, RATE_LIMIT_ERROR } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
 /** Public: couple orders a meher invitation website. */
 async function POSTHandler(req: NextRequest) {
+  if (!rateLimit(`orders-ip:${clientIp(req)}`, 20, 60 * 60 * 1000)) {
+    return NextResponse.json({ error: RATE_LIMIT_ERROR }, { status: 429 });
+  }
   const b = await req.json().catch(() => ({}));
   if (!b.groom_name || !b.bride_name) {
     return NextResponse.json({ error: "Groom and bride names are required" }, { status: 400 });
@@ -15,8 +20,18 @@ async function POSTHandler(req: NextRequest) {
   if (b.contact_phone && !contactPhone) {
     return NextResponse.json({ error: "Enter a valid Somali phone number" }, { status: 400 });
   }
-  const amount = Math.max(0, Math.round(Number(b.amount_per_person_cents ?? 2000)));
-  const people = Math.max(0, Math.round(Number(b.number_of_people ?? 100)));
+  const amountRaw = Number(b.amount_per_person_cents ?? 2000);
+  const peopleRaw = Number(b.number_of_people ?? 100);
+  if (![amountRaw, peopleRaw].every((n) => Number.isFinite(n) && n >= 0)) {
+    return NextResponse.json({ error: "Amount and number of people must be numbers of 0 or more" }, { status: 400 });
+  }
+  const amount = Math.round(amountRaw);
+  const people = Math.round(peopleRaw);
+  if (b.starts_at && !Number.isFinite(new Date(b.starts_at).getTime())) {
+    return NextResponse.json({ error: "Enter a valid wedding date and time" }, { status: 400 });
+  }
+  const designPhoto = checkPhotoUrl(b.design_photo_url, ["design-photos"], { allowLocalDesign: true, label: "Design photo" });
+  if (!designPhoto.ok) return NextResponse.json({ error: designPhoto.error }, { status: 400 });
   const supabase = serviceClient();
   const { data, error } = await supabase
     .from("meher_orders")
@@ -29,7 +44,7 @@ async function POSTHandler(req: NextRequest) {
       venue_lat: b.venue_lat ?? null,
       venue_lng: b.venue_lng ?? null,
       design_style: String(b.design_style || "emerald-arch").slice(0, 60),
-      design_photo_url: b.design_photo_url || null,
+      design_photo_url: designPhoto.value,
       message: String(b.message || "").slice(0, 300),
       amount_per_person_cents: amount,
       number_of_people: people,
