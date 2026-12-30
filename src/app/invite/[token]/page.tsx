@@ -1,8 +1,8 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import QRCode from "qrcode";
-import { downloadInvitationPhoto } from "@/lib/invitation-photo";
-import { weddingPhoto, fmtDateSafe, safeTime } from "@/lib/wedding-shared";
+import { downloadInvitationPhoto, shareInvitationPhoto, INSET_ERROR_LINE } from "@/lib/invitation-photo";
+import { weddingPhoto, couplePhoto, fmtDateSafe, safeTime } from "@/lib/wedding-shared";
 
 export default function InvitePage({ params }: { params: { token: string } }) {
   const token = params.token;
@@ -16,6 +16,7 @@ export default function InvitePage({ params }: { params: { token: string } }) {
   const [photoUrl, setPhotoUrl] = useState("");
   const [pay, setPay] = useState<any>({ payment_type: "EVC Plus" });
   const [msg, setMsg] = useState("");
+  const [sharing, setSharing] = useState(false);
   const [now, setNow] = useState(Date.now());
 
   const load = useCallback(async () => {
@@ -114,21 +115,57 @@ export default function InvitePage({ params }: { params: { token: string } }) {
 
   /** Composite invitation photo: design photo + bottom strip with name + both
       private scans. Guest photo/phone are NEVER drawn into it — name only. */
+  function photoOpts(onInsetError?: () => void) {
+    return {
+      onInsetError,
+      designPhotoUrl: weddingPhoto(wedding),
+      couplePhotoUrl: couplePhoto(wedding),
+      groomName: wedding.groom_name,
+      brideName: wedding.bride_name,
+      startsAt: wedding.starts_at,
+      venue: wedding.venue,
+      dearName,
+      doorQr,
+      payQr,
+      paymentOpen: wedding.payment_open,
+      filename: `invitation-${(guest.name || "blank").trim().replace(/\s+/g, "-")}-${wedding.groom_name}-${wedding.bride_name}.png`,
+    };
+  }
+
   async function downloadPhoto() {
     try {
-      await downloadInvitationPhoto({
-        designPhotoUrl: weddingPhoto(wedding),
-        groomName: wedding.groom_name,
-        brideName: wedding.bride_name,
-        startsAt: wedding.starts_at,
-        venue: wedding.venue,
-        dearName,
-        doorQr,
-        payQr,
-        paymentOpen: wedding.payment_open,
-      });
+      let insetFailed = false;
+      await downloadInvitationPhoto(photoOpts(() => { insetFailed = true; }));
+      if (insetFailed) setMsg(INSET_ERROR_LINE);
     } catch (e: any) {
       setMsg(e?.message || "Could not download your invitation photo. Please try again.");
+    }
+  }
+
+  /** Photo + link together in one share — no selecting a photo from the phone. */
+  async function sharePhoto() {
+    if (sharing) return;
+    setSharing(true);
+    try {
+      const link = `${window.location.origin}/invite/${token}`;
+      const text =
+        `My invitation to the meher of ${wedding.groom_name} & ${wedding.bride_name} ` +
+        `on ${fmtDateSafe(wedding.starts_at)} at ${wedding.venue || ""}. My invitation link: ${link}`;
+      let insetFailed = false;
+      const result = await shareInvitationPhoto({
+        ...photoOpts(() => { insetFailed = true; }),
+        text,
+        title: `${wedding.groom_name} & ${wedding.bride_name} — Meher Invitation`,
+        whatsappUrl: `https://wa.me/?text=${encodeURIComponent(text)}`,
+      });
+      if (insetFailed) setMsg(INSET_ERROR_LINE);
+      else if (result === "fallback") {
+        setMsg("Photo downloaded. In WhatsApp, attach the photo you just downloaded — the message and link are already written.");
+      }
+    } catch (e: any) {
+      setMsg(e?.message || "Could not share your invitation photo. Please try Download instead.");
+    } finally {
+      setSharing(false);
     }
   }
 
@@ -144,7 +181,17 @@ export default function InvitePage({ params }: { params: { token: string } }) {
       {/* Design photo + bottom strip */}
       <div className="card invite-card">
         {weddingPhoto(wedding) ? (
-          <img className="design-photo" src={weddingPhoto(wedding) as string} alt="Invitation design" />
+          <div className="invite-photo-wrap">
+            <img className="design-photo" src={weddingPhoto(wedding) as string} alt="Invitation design" />
+            {couplePhoto(wedding) && (
+              <img
+                className="couple-inset"
+                src={couplePhoto(wedding) as string}
+                alt={`${wedding.bride_name} and ${wedding.groom_name}`}
+                onError={(e) => { e.currentTarget.style.display = "none"; }}
+              />
+            )}
+          </div>
         ) : (
           <div className="invite-fallback">
             <h2>{wedding.groom_name} &amp; {wedding.bride_name}</h2>
@@ -164,7 +211,10 @@ export default function InvitePage({ params }: { params: { token: string } }) {
       </div>
 
       <p className="center">
-        <button className="btn" onClick={downloadPhoto}>Download invitation photo</button>{" "}
+        <button className="btn" onClick={sharePhoto} disabled={sharing}>
+          {sharing ? "Making your photo…" : "Share my invitation"}
+        </button>{" "}
+        <button className="btn btn-ghost" onClick={downloadPhoto}>Download invitation photo</button>{" "}
         <button className="btn btn-ghost" onClick={() => setShowRoute(!showRoute)}>How to get there</button>
       </p>
 

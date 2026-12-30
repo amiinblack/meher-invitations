@@ -2,8 +2,8 @@
 import { useCallback, useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { browserClient } from "@/lib/supabase";
-import { downloadInvitationPhoto } from "@/lib/invitation-photo";
-import { PERMANENT_WEDDINGS, coupleKey, dedupeWeddings, weddingPhoto, fmtDateSafe, safeTime } from "@/lib/wedding-shared";
+import { downloadInvitationPhoto, shareInvitationPhoto, INSET_ERROR_LINE } from "@/lib/invitation-photo";
+import { PERMANENT_WEDDINGS, coupleKey, dedupeWeddings, weddingPhoto, couplePhoto, fmtDateSafe, safeTime } from "@/lib/wedding-shared";
 
 
 const PERMANENT: any[] = PERMANENT_WEDDINGS.map((w) => ({
@@ -54,6 +54,7 @@ export default function AdminPage() {
   // the same URLs the guest invite page encodes.
   const [qrMap, setQrMap] = useState<Record<string, { door: string; pay: string }>>({});
   const [enlargedQr, setEnlargedQr] = useState<any>(null);
+  const [sharingId, setSharingId] = useState<string>("");
 
   const authHeaders = useCallback(() => ({
     "Content-Type": "application/json",
@@ -304,15 +305,18 @@ export default function AdminPage() {
   function inviteLink(g: any) {
     return `${window.location.origin}/invite/${g.token}`;
   }
-  function whatsappLink(g: any) {
+  function inviteText(g: any) {
     const date = w ? fmtDT(w.starts_at) : "";
-    const text =
+    return (
       `Assalamu alaikum${g.name ? " " + g.name : ""}! You are invited to the meher of ${w?.groom_name} & ${w?.bride_name} on ${date} at ${w?.venue || w?.location_text || ""}. ` +
-      `Your personal invitation is here: ${inviteLink(g)} — open it to see your invitation photo, fill in your details, and keep your door pass safe. We look forward to welcoming you.`;
+      `Your personal invitation is here: ${inviteLink(g)} — open it to see your invitation photo, fill in your details, and keep your door pass safe. We look forward to welcoming you.`
+    );
+  }
+  function whatsappLink(g: any) {
     const digits = (g.phone || "").replace(/\D/g, "");
     return digits
-      ? `https://wa.me/${digits}?text=${encodeURIComponent(text)}`
-      : `https://wa.me/?text=${encodeURIComponent(text)}`;
+      ? `https://wa.me/${digits}?text=${encodeURIComponent(inviteText(g))}`
+      : `https://wa.me/?text=${encodeURIComponent(inviteText(g))}`;
   }
   async function copyLink(g: any) {
     try {
@@ -323,29 +327,60 @@ export default function AdminPage() {
       setMsg("Could not copy automatically — press and hold the link above to copy it.");
     }
   }
+  async function guestPhotoOpts(g: any, onInsetError?: () => void) {
+    const url = inviteLink(g);
+    const scans = qrMap[g.token] || {
+      door: await QRCode.toDataURL(url, { width: 320, margin: 1 }).catch(() => ""),
+      pay: await QRCode.toDataURL(`${url}#get-paid`, { width: 320, margin: 1 }).catch(() => ""),
+    };
+    return {
+      onInsetError,
+      designPhotoUrl: weddingPhoto(w),
+      couplePhotoUrl: couplePhoto(w),
+      groomName: w.groom_name,
+      brideName: w.bride_name,
+      startsAt: w.starts_at,
+      venue: w.venue,
+      dearName: g.claimed && g.name ? `Dear ${g.name}` : "Dear your name, you're invited",
+      doorQr: scans.door,
+      payQr: scans.pay,
+      paymentOpen: w.payment_open,
+      filename: `invitation-${(g.name || "blank").trim().replace(/\s+/g, "-")}-${w.groom_name}-${w.bride_name}.png`,
+    };
+  }
   async function downloadGuestPhoto(g: any) {
     if (!w) return;
     try {
-      const url = inviteLink(g);
-      const scans = qrMap[g.token] || {
-        door: await QRCode.toDataURL(url, { width: 320, margin: 1 }).catch(() => ""),
-        pay: await QRCode.toDataURL(`${url}#get-paid`, { width: 320, margin: 1 }).catch(() => ""),
-      };
-      await downloadInvitationPhoto({
-        designPhotoUrl: weddingPhoto(w),
-        groomName: w.groom_name,
-        brideName: w.bride_name,
-        startsAt: w.starts_at,
-        venue: w.venue,
-        dearName: g.claimed && g.name ? `Dear ${g.name}` : "Dear your name, you're invited",
-        doorQr: scans.door,
-        payQr: scans.pay,
-        paymentOpen: w.payment_open,
-        filename: `meher-invitation-${g.code || g.token}.png`,
-      });
-      setMsg(`Invitation photo downloaded${g.name ? " for " + g.name : ""} — with their own two private scans.`);
+      let insetFailed = false;
+      await downloadInvitationPhoto(await guestPhotoOpts(g, () => { insetFailed = true; }));
+      setMsg(insetFailed ? INSET_ERROR_LINE
+        : `Invitation photo downloaded${g.name ? " for " + g.name : ""} — with their own two private scans.`);
     } catch (e: any) {
       setMsg(e?.message || "Could not download the invitation photo. Please try again.");
+    }
+  }
+  /** Photo + private link to WhatsApp together — no selecting a photo from the phone. */
+  async function shareGuestPhoto(g: any) {
+    if (!w || sharingId) return;
+    setSharingId(g.id);
+    try {
+      let insetFailed = false;
+      const result = await shareInvitationPhoto({
+        ...(await guestPhotoOpts(g, () => { insetFailed = true; })),
+        text: inviteText(g),
+        title: `${w.groom_name} & ${w.bride_name} — Meher Invitation`,
+        whatsappUrl: whatsappLink(g),
+      });
+      // Never claim "sent" — the site cannot know. Cancel stays quiet too.
+      if (insetFailed) setMsg(INSET_ERROR_LINE);
+      else if (result === "fallback") {
+        setMsg("Photo downloaded. In WhatsApp, attach the photo you just downloaded — the message and link are already written.");
+      }
+      // "cancelled": admin closed the share sheet — stay quiet.
+    } catch (e: any) {
+      setMsg("Could not make the photo this time. Try again, or use WhatsApp link only.");
+    } finally {
+      setSharingId("");
     }
   }
   async function guestAction(g: any, action: string) {
@@ -554,8 +589,11 @@ export default function AdminPage() {
                       <span className="muted break-link">{inviteLink(g)}</span>
                     </div>
                     <div className="guest-actions">
+                      <button className="btn btn-small" onClick={() => shareGuestPhoto(g)} disabled={!!sharingId}>
+                        {sharingId === g.id ? "Making photo…" : "WhatsApp photo + link"}
+                      </button>
                       <button className="btn btn-ghost btn-small" onClick={() => copyLink(g)}>Copy link</button>
-                      <a className="btn btn-small" href={whatsappLink(g)} target="_blank" rel="noreferrer">WhatsApp</a>
+                      <a className="btn btn-ghost btn-small" href={whatsappLink(g)} target="_blank" rel="noreferrer">WhatsApp link only</a>
                       <a className="btn btn-ghost btn-small" href={inviteLink(g)} target="_blank" rel="noreferrer">Open photo</a>
                     </div>
                   </div>
@@ -618,11 +656,21 @@ export default function AdminPage() {
                 <div key={g.id} className="guest-row invitation-row">
                   <div className="invite-thumb" aria-label={`Invitation photo for ${g.name || "blank invitation"}`}>
                     {weddingPhoto(w) ? (
-                      <img
-                        className="invite-thumb-design"
-                        src={weddingPhoto(w) as string}
-                        alt={`${w.bride_name} and ${w.groom_name} invitation design`}
-                      />
+                      <div className="invite-thumb-photo">
+                        <img
+                          className="invite-thumb-design"
+                          src={weddingPhoto(w) as string}
+                          alt={`${w.bride_name} and ${w.groom_name} invitation design`}
+                        />
+                        {couplePhoto(w) && (
+                          <img
+                            className="invite-thumb-inset"
+                            src={couplePhoto(w) as string}
+                            alt={`${w.bride_name} and ${w.groom_name}`}
+                            onError={(e) => { e.currentTarget.style.display = "none"; }}
+                          />
+                        )}
+                      </div>
                     ) : (
                       <div className="invite-thumb-design invite-thumb-no-photo" aria-hidden="true">
                         {w.bride_name} &amp; {w.groom_name}
@@ -659,10 +707,13 @@ export default function AdminPage() {
                     <a className="break-link" href={inviteLink(g)} target="_blank" rel="noreferrer">{inviteLink(g)}</a>
                   </div>
                   <div className="guest-actions">
-                    <a className="btn btn-ghost btn-small" href={inviteLink(g)} target="_blank" rel="noreferrer">Open</a>
+                    <button className="btn btn-small" onClick={() => shareGuestPhoto(g)} disabled={!!sharingId}>
+                      {sharingId === g.id ? "Making photo…" : "WhatsApp photo + link"}
+                    </button>
+                    <a className="btn btn-ghost btn-small" href={whatsappLink(g)} target="_blank" rel="noreferrer">WhatsApp link only</a>
                     <button className="btn btn-ghost btn-small" onClick={() => copyLink(g)}>Copy link</button>
-                    <a className="btn btn-small" href={whatsappLink(g)} target="_blank" rel="noreferrer">WhatsApp</a>
                     <button className="btn btn-ghost btn-small" onClick={() => downloadGuestPhoto(g)}>Download photo</button>
+                    <a className="btn btn-ghost btn-small" href={inviteLink(g)} target="_blank" rel="noreferrer">Open</a>
                     {!g.checked_in_at && g.claimed && (
                       <button className="btn btn-ghost btn-small" onClick={() => guestAction(g, "checkin")}>Check in</button>
                     )}
@@ -694,6 +745,9 @@ export default function AdminPage() {
                       onClick={async () => { if (window.confirm("Regenerate this invitation? The old link and code will stop working.")) { await guestAction(g, "regenerate"); setMsg("New link and code made — send the guest the new link."); } }}>Regenerate</button>
                     <button className="btn btn-ghost btn-small" onClick={() => deleteGuest(g)}>Delete</button>
                   </div>
+                  <p className="muted" style={{ fontSize: "0.85rem", margin: "6px 0 0" }}>
+                    One tap makes this guest&apos;s photo and opens WhatsApp — no choosing from your gallery.
+                  </p>
                   </div>
                 </div>
               );
@@ -742,7 +796,10 @@ export default function AdminPage() {
                        onChange={(e) => e.target.files?.[0] && upload("design-photos", e.target.files[0], "design_photo_url")} /></div>
               <div><label>Couple photo</label>
                 <input type="file" accept="image/jpeg,image/png,image/webp"
-                       onChange={(e) => e.target.files?.[0] && upload("couple-photos", e.target.files[0], "couple_photo_url")} /></div>
+                       onChange={(e) => e.target.files?.[0] && upload("couple-photos", e.target.files[0], "couple_photo_url")} />
+                <p className="muted" style={{ fontSize: "0.85rem", margin: "6px 0 0" }}>
+                  Add the couple&apos;s photo and it will appear inside every invitation photo for this wedding.
+                </p></div>
             </div>
             {detail.dashboard && (
               <table><tbody>

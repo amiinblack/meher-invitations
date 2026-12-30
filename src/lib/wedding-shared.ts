@@ -56,6 +56,19 @@ export function weddingPhoto(w: WeddingLike | null | undefined): string | null {
   return permanentFor(w)?.design_photo_url ?? null;
 }
 
+/**
+ * This wedding's own exact couple photo, shown as the second inset photo
+ * INSIDE the invitation photo (spec §6.1). Their uploaded couple photo
+ * first; for the permanent four, their own design photo until Admin uploads
+ * one — never another couple's. Any other wedding with no couple photo
+ * returns null: no inset, no empty frame.
+ */
+export function couplePhoto(w: WeddingLike | null | undefined): string | null {
+  if (!w) return null;
+  if (w.couple_photo_url) return w.couple_photo_url;
+  return permanentFor(w)?.design_photo_url ?? null;
+}
+
 /** Milliseconds for a date string, or null when missing/invalid. Never NaN. */
 export function safeTime(iso: unknown): number | null {
   if (!iso) return null;

@@ -174,3 +174,85 @@ User orders behind this spec (voice, 30 Dec 2026): Door = separate page · Invit
 **Regression**
 29. [ ] Home, Order, guest invite link, Get paid open/close still work as before; money hidden from guests until admin opens it.
 30. [ ] No horizontal scroll / broken layout at 360px on `/invitations`, `/door`, `/admin`, `/payments`.
+
+---
+
+## 6. Couple photo inside the invitation photo + one-tap WhatsApp photo & link (30 Dec voice call)
+
+User's words: *"The invitation photo should have the second photo of the wedding couples inside it. Each and every meher wedding has its own photo. The photo inside there should also be the photo inside the invitation photo."* And: *"Why are we not able to send the photo and the link to WhatsApp at the same time? I don't need to select the photo from phone."*
+
+### 6.1 The couple photo inset — every wedding's own photo, inside its invitation
+
+**Rule:** every meher wedding has its own couple photo. That exact photo — as it is, no filter, no recolour, no stretching, no AI change — sits **inside** the invitation photo as a framed second photo. Sultan's invitation carries Sultan & Nafisa's exact photo; Hodan's carries Hodan & Ahmed's; never another couple's photo, never a stock photo, never the guest's own photo.
+
+**Where it appears (all four, same look, same position):**
+1. Admin "Invitations made" thumbnail for every guest of that wedding.
+2. Guest invite page invitation photo.
+3. Downloadable composite photo (baked into the PNG).
+4. The photo sent to WhatsApp (it is the same composite file, §6.2).
+
+Public `/invitations` cards and homepage stay as they are (design photo only) — the inset belongs to the guest's personal invitation photo.
+
+**Placement and shape (professional, never covering what matters):**
+- The design photo fills the top area as today; the dark bottom strip (Dear guest name, date/venue, `1 · Door pass`, `2 · Get paid` scans) is untouched. The inset lives **entirely inside the design area** — it never overlaps the strip, the guest's name, or either scan.
+- Centred horizontally. Its bottom edge sits a small margin above the strip (composite 900px wide: 28px; screens: same proportion).
+- Arch shape: fully rounded top, softly rounded bottom corners (composite: top radius = half the inset width, bottom radius 18px), like a mihrab/arch portrait frame — matches the site's arch artwork.
+- Size: inset width = **30% of the invitation width** (composite: 270px), height in **4:5 portrait** (composite: 338px). On the 200px Admin thumbnail that is a 60px-wide portrait — clearly recognisable, not crowding the design. Same 30% / 4:5 proportions on guest page and composite so what Admin sees is exactly what the guest receives.
+- Frame: 6px white inner border + 2px deep-emerald outer line + soft shadow, so it reads as a placed photograph on any design colour.
+- The couple photo inside the frame is shown **whole and exact**: fitted inside the arch on a white matte if its shape differs — faces are never cropped off, the photo is never stretched. No text, logo or scan is drawn over it.
+
+**Source of the photo, per wedding:**
+- Admin uploads it once per wedding (existing couple-photo upload in wedding settings, `couple_photo_url`). Every guest invitation of that wedding then carries it automatically — Admin does nothing per guest.
+- Helper line under that upload: `Add the couple's photo and it will appear inside every invitation photo for this wedding.`
+- **Permanent four:** until Admin uploads a real couple photo, each one's inset source is its own design photo — Nafisa & Sultan → design-1, Hodan & Ahmed → design-2, Fadumo & Yusuf → design-3, Amina & Khalid → design-4 — shown exact inside the arch over their design. If Admin later uploads a couple photo for that wedding, the uploaded photo becomes the inset and the design background stays.
+- Changing the couple photo updates thumbnails, guest pages and future downloads/shares for that wedding only; other weddings are untouched. Already-sent WhatsApp photos do not change (they are files already sent).
+
+**Fallbacks (calm, never broken):**
+- No couple photo and not a permanent wedding → no inset, no empty frame, no silhouette placeholder; the invitation looks exactly as it does today.
+- Couple photo fails to load on screen → inset hides itself; no broken-image icon, page otherwise normal.
+- Couple photo fails while making the composite → photo still downloads/sends with name + both scans, and Admin/guest sees: `The couple photo could not be added this time. Your invitation photo and scans are ready — try again for the full photo.` (Scans missing still fails loudly as today; the inset never blocks sending.)
+
+**Must NOT:** put the guest's photo or phone inside the invitation photo (name only, as always); use one wedding's couple photo on another wedding; cover the Dear-name line or scans; add "sample" wording; make Admin add the photo guest by guest.
+
+### 6.2 One tap: send photo + link to WhatsApp together
+
+**Why it did not work before (plain truth for the build):** a `wa.me` link can only carry written text — WhatsApp links cannot attach a photo. The fix is the phone's own share sheet: the site makes the guest's invitation photo file itself, in the browser, and hands photo + message together to WhatsApp. Admin never opens the gallery and never selects a photo from the phone.
+
+**Button (per guest row in Admin "Invitations made"):**
+- Primary, emerald, first action: **`WhatsApp photo + link`**
+- Helper line under the actions, small muted: `One tap makes this guest's photo and opens WhatsApp — no choosing from your gallery.`
+- Existing actions stay, smaller: `WhatsApp link only` (today's wa.me button, renamed), `Copy link`, `Download photo`, `Open`.
+
+**Flow:**
+1. Admin taps `WhatsApp photo + link` for a guest.
+2. Button shows busy state `Making photo…` (disabled, no double-tap) while the site builds that guest's composite PNG in memory — design photo + couple inset (§6.1) + Dear-name strip + their two private scans. Nothing is downloaded to the gallery and nothing is picked from the phone.
+3. The phone share sheet opens with the photo file and this caption ready:
+   `Assalamu alaikum [guest name]! You are invited to the meher of [groom] & [bride] on [date] at [venue]. Your personal invitation is here: [full invite link] — open it to see your invitation photo, fill in your details, and keep your door pass safe. We look forward to welcoming you.`
+   (Blank invitation: greeting without a name, same as today.)
+4. Admin chooses WhatsApp and the guest's chat, taps send. Photo and link arrive together in one message — photo on top, link in the caption under it.
+5. Back in Admin the button returns to normal. The site never claims "sent" — it cannot know; no badge changes.
+
+**Honest limits, designed around:**
+- The share sheet cannot pre-select the guest's WhatsApp chat (phone platform rule), even when Admin saved the guest's number. Admin picks the chat in WhatsApp. `WhatsApp link only` still opens that guest's number directly when a phone is saved — that is why it stays.
+- File name: `invitation-[guest name or blank]-[groom]-[bride].png`; keep the PNG reasonably small (target under ~2 MB) so WhatsApp sends it fast.
+
+**Fallbacks and errors:**
+- Share sheet with files not available (most desktop browsers, older phones): one tap still does the most possible — downloads the photo, opens WhatsApp with the caption + link already written, and shows in Admin: `Photo downloaded. In WhatsApp, attach the photo you just downloaded — the message and link are already written.` This is the only case with an extra attach step, and the copy says so plainly.
+- Admin closes the share sheet without sending: no error, no message, button resets. Tapping again works.
+- Photo cannot be made (scans not ready / canvas failure): plain line `Could not make the photo this time. Try again, or use WhatsApp link only.` — link-only and Copy link keep working.
+- Couple inset missing/failed: share proceeds per §6.1 fallback; never block the send for the inset.
+
+**Must NOT:** send any guest another guest's photo, scans or link; open the phone gallery/file picker at any point; require Admin to download first on a phone that supports sharing files; claim the message was sent; put the guest's phone number or photo inside the shared photo.
+
+### 6.3 Acceptance checklist — addendum (Agency 3, continues §5 numbering)
+
+31. [ ] Sultan & Nafisa invitation (Admin thumbnail, guest page, downloaded PNG) shows their exact photo inside the arch inset; Hodan, Fadumo and Amina invitations each show their own — no couple's photo on another wedding.
+32. [ ] Inset is centred in the design area, arch-shaped, white + emerald frame, ~30% width, 4:5; it covers neither the Dear-name line, date/venue, nor either scan, at 360px and desktop.
+33. [ ] Couple photo is exact: not stretched, not filtered/recoloured, faces not cropped; guest photo/phone nowhere in the invitation photo.
+34. [ ] Wedding with no couple photo: invitation shows no inset and no empty frame, everything else unchanged; uploading a couple photo in Admin adds the inset to that wedding's invitations only.
+35. [ ] Downloaded composite and Admin thumbnail and guest page all show the same inset in the same place (compare side by side).
+36. [ ] `WhatsApp photo + link` is the primary emerald action per guest, with the helper line; `WhatsApp link only`, Copy link, Download photo, Open still present.
+37. [ ] On a real phone: one tap → `Making photo…` → share sheet with the guest's photo + caption containing the full personal link → WhatsApp receives photo and link together in one message; gallery/file picker never opens.
+38. [ ] Two guests shared one after the other: each WhatsApp photo has that guest's own name + own two scans + own link; no mix-up.
+39. [ ] Cancelling the share sheet: no error, button resets, nothing marked sent; tapping again works.
+40. [ ] Desktop/no-file-share fallback: photo downloads, WhatsApp opens with caption written, Admin shows the plain attach instruction; photo-making failure shows its plain line and link-only still works.

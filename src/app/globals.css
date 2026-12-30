@@ -379,6 +379,25 @@ td, th { border-bottom: 1px solid var(--border); padding: 9px 6px; text-align: l
 .strip img.qr { width: 124px; height: 124px; background: #fff; border-radius: 16px; padding: 7px; }
 .strip figcaption { font-size: 0.88rem; margin-top: 8px; letter-spacing: .05em; font-weight: 600; }
 .invite-card { padding: 0; overflow: hidden; }
+/* Couple's own exact photo as a second inset photo INSIDE the invitation
+   photo — arch, white + emerald border, centred low in the design area so
+   it never covers the guest name or either scan in the strip below. */
+.invite-photo-wrap { position: relative; }
+.couple-inset {
+  position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
+  width: 30%; aspect-ratio: 4 / 5; object-fit: contain; background: #fff; display: block;
+  border-radius: 999px 999px 18px 18px;
+  border: 6px solid #fff; outline: 2px solid var(--green);
+  box-shadow: 0 14px 34px rgba(7,51,29,.45);
+}
+.invite-thumb-photo { position: relative; }
+.invite-thumb-inset {
+  position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%);
+  width: 30%; aspect-ratio: 4 / 5; object-fit: contain; background: #fff; display: block;
+  border-radius: 999px 999px 8px 8px;
+  border: 3px solid #fff; outline: 1.5px solid var(--green);
+  box-shadow: 0 6px 16px rgba(7,51,29,.45);
+}
 .invite-fallback { text-align: center; padding: 52px 26px 40px; background: linear-gradient(180deg, var(--pale-2), #fff); }
 .invite-fallback h2 { font-size: 2.4rem; margin: 0 0 8px; }
 .total-box {
