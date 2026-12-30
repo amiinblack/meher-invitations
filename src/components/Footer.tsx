@@ -30,7 +30,7 @@ export default function Footer() {
           <Link href="/admin#make-invitations">Make invitations</Link>
           <Link href="/door">Door check-in</Link>
           <Link href="/payments">Payments</Link>
-          <Link href="/admin">Admin sign in</Link>
+          <Link href="/admin">Admin</Link>
         </nav>
       </div>
       <div className="footer-base">© 2026 Meher &amp; Wedding · Mogadishu, Somalia</div>

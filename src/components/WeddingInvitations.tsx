@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArchArtwork, Icon, type ArtVariant } from "./Artwork";
+import { ModalShell } from "./Modal";
 import {
   PERMANENT_WEDDINGS, mergeWeddings, weddingPhoto,
   fmtDateSafe, safeTime, daysToGo,
@@ -41,7 +42,7 @@ export function useWeddings() {
   const [weddings, setWeddings] = useState<Wedding[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
-  const [now, setNow] = useState(Date.now());
+  const [now] = useState(Date.now()); // static: days-to-go only; live countdown ticks locally
 
   useEffect(() => {
     let cancelled = false;
@@ -58,13 +59,30 @@ export function useWeddings() {
         if (!cancelled) setLoaded(true);
       }
     })();
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => { cancelled = true; clearInterval(t); };
+    return () => { cancelled = true; };
   }, []);
 
   const allWeddings = useMemo(() => mergeWeddings(weddings), [weddings]);
 
   return { allWeddings, loaded, error, now };
+}
+
+/** Final-shape skeleton cards while weddings load — never blank, never a jump. */
+export function WeddingCardsSkeleton({ count = 4 }: { count?: number }) {
+  return (
+    <div className="wedding-grid" aria-label="Loading invitations" aria-busy="true">
+      {Array.from({ length: count }).map((_, i) => (
+        <article className="wedding-card" key={i} aria-hidden="true">
+          <div className="wc-art skeleton" />
+          <div className="wc-body">
+            <div className="skeleton skeleton-line" style={{ width: "70%", margin: "4px auto" }} />
+            <div className="skeleton skeleton-line short" style={{ margin: "10px auto" }} />
+            <div className="skeleton skeleton-line" style={{ width: 160, height: 44, borderRadius: 999, margin: "18px auto 0" }} />
+          </div>
+        </article>
+      ))}
+    </div>
+  );
 }
 
 /** The invitation cards + details modal + route, shared by home and /invitations. */
@@ -79,7 +97,7 @@ export function WeddingCards({ weddings, now }: { weddings: Wedding[]; now: numb
           <article className="wedding-card clickable" key={w.id} onClick={() => setDetailFor(w)} role="button" tabIndex={0} aria-label={`See wedding details for ${w.bride_name} and ${w.groom_name}`} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetailFor(w); } }}>
             <div className="wc-art">
               {weddingPhoto(w) ? (
-                <img src={weddingPhoto(w) as string} alt="Invitation design" />
+                <img loading="lazy" decoding="async" src={weddingPhoto(w) as string} alt="Invitation design" />
               ) : (
                 <ArchArtwork variant={variantFor(w)} />
               )}
@@ -100,7 +118,7 @@ export function WeddingCards({ weddings, now }: { weddings: Wedding[]; now: numb
                   onClick={(e) => { e.stopPropagation(); setRouteFor(routeFor === w.id ? null : w.id); }}
                   aria-expanded={routeFor === w.id}
                 >
-                  <Icon name="pin" size={16} /> How to get there
+                  <Icon name="pin" size={16} /> {routeFor === w.id ? "Hide route" : "How to get there"}
                 </button>
               </div>
               {routeFor === w.id && (
@@ -126,11 +144,10 @@ export function WeddingCards({ weddings, now }: { weddings: Wedding[]; now: numb
       </div>
 
       {detailFor && (
-        <div className="modal-overlay" onClick={() => setDetailFor(null)} role="dialog" aria-modal="true" aria-label="Wedding details">
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+        <ModalShell onClose={() => setDetailFor(null)} label="Wedding details">
             <button className="modal-close" onClick={() => setDetailFor(null)} aria-label="Close wedding details">×</button>
             {weddingPhoto(detailFor) && (
-              <img className="modal-photo" src={weddingPhoto(detailFor) as string} alt={`${detailFor.bride_name} and ${detailFor.groom_name}`} />
+              <img loading="lazy" decoding="async" className="modal-photo" src={weddingPhoto(detailFor) as string} alt={`${detailFor.bride_name} and ${detailFor.groom_name}`} />
             )}
             <div className="modal-body">
               <p className="eyebrow">Meher &amp; Wedding</p>
@@ -166,8 +183,7 @@ export function WeddingCards({ weddings, now }: { weddings: Wedding[]; now: numb
                 <button className="btn btn-ghost" onClick={() => setDetailFor(null)}>Back to invitations</button>
               </p>
             </div>
-          </div>
-        </div>
+        </ModalShell>
       )}
     </>
   );
@@ -178,6 +194,7 @@ export function InvitationFinder({ variant = "small" }: { variant?: "band" | "sm
   const router = useRouter();
   const [code, setCode] = useState("");
   const [codeMsg, setCodeMsg] = useState("");
+  const [finding, setFinding] = useState(false);
 
   function findInvitation(e: any) {
     e.preventDefault();
@@ -186,6 +203,8 @@ export function InvitationFinder({ variant = "small" }: { variant?: "band" | "sm
     const fromLink = raw.match(/\/invite\/([^/?#\s]+)/);
     const token = fromLink ? fromLink[1] : raw.replace(/\s+/g, "");
     if (token.length < 6) return setCodeMsg("That looks too short — paste the full link we sent you.");
+    if (finding) return;
+    setFinding(true);
     router.push(`/invite/${encodeURIComponent(token)}`);
   }
 
@@ -206,7 +225,7 @@ export function InvitationFinder({ variant = "small" }: { variant?: "band" | "sm
             placeholder="Paste your link or type your code"
             aria-label="Invitation link or code"
           />
-          <button className="btn" type="submit">Find</button>
+          <button className="btn" type="submit" disabled={finding}>{finding ? "Opening…" : "Find"}</button>
           {codeMsg && <p className="code-msg">{codeMsg}</p>}
         </form>
       </div>
@@ -224,7 +243,7 @@ export function InvitationFinder({ variant = "small" }: { variant?: "band" | "sm
           placeholder="Paste your link or type your code"
           aria-label="Invitation link or code"
         />
-        <button className="btn" type="submit">Find</button>
+        <button className="btn" type="submit" disabled={finding}>{finding ? "Opening…" : "Find"}</button>
       </form>
       {codeMsg && <p className="error" role="status">{codeMsg}</p>}
     </div>

@@ -122,33 +122,20 @@ export function ArchArtwork({ variant = "maroon", className }: { variant?: ArtVa
 }
 
 /** Decorative QR-style pattern (illustration only — real scans live on the guest link). */
-export function QrArt({ seed = 1, className }: { seed?: number; className?: string }) {
-  const cells: boolean[] = [];
-  let s = seed * 7919 + 13;
-  for (let i = 0; i < 121; i++) {
-    s = (s * 1103515245 + 12345) % 2147483648;
-    cells.push(s % 100 < 46);
-  }
-  const finder = (x: number, y: number) => (
-    <g key={`${x}-${y}`}>
-      <rect x={x} y={y} width="21" height="21" rx="4" fill="#0b3d24" />
-      <rect x={x + 3.5} y={y + 3.5} width="14" height="14" rx="2.5" fill="#fff" />
-      <rect x={x + 7} y={y + 7} width="7" height="7" rx="1.5" fill="#0b6b3a" />
-    </g>
-  );
+export function QrArt({ className }: { seed?: number; className?: string }) {
+  // Illustration only — deliberately NOT a QR pattern, so nobody tries
+  // to scan it. The real scans live on each guest's own invitation.
   return (
     <svg className={className} viewBox="0 0 99 99" role="img" aria-label="Scan illustration">
-      <rect width="99" height="99" rx="10" fill="#fff" />
-      {cells.map((on, i) => {
-        if (!on) return null;
-        const x = (i % 11) * 9, y = Math.floor(i / 11) * 9;
-        const inFinder = (x < 27 && y < 27) || (x > 63 && y < 27) || (x < 27 && y > 63);
-        if (inFinder) return null;
-        return <rect key={i} x={x + 1} y={y + 1} width="7" height="7" rx="1.6" fill="#0b3d24" />;
-      })}
-      {finder(4, 4)}
-      {finder(74, 4)}
-      {finder(4, 74)}
+      <rect width="99" height="99" rx="14" fill="#f2f9f4" />
+      <g fill="none" stroke="#0b6b3a" strokeWidth="4" strokeLinecap="round">
+        <path d="M14 30V20a6 6 0 0 1 6-6h10" />
+        <path d="M69 14h10a6 6 0 0 1 6 6v10" />
+        <path d="M85 69v10a6 6 0 0 1-6 6H69" />
+        <path d="M30 85H20a6 6 0 0 1-6-6V69" />
+      </g>
+      <path d="M49.5 22c10 0 18 8.6 18 20v24H31.5V42c0-11.4 8-20 18-20Z" fill="none" stroke="#c9a227" strokeWidth="3.5" />
+      <path d="m40 50 6.5 6.5L60 42" fill="none" stroke="#0b6b3a" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { RingsIcon } from "./Artwork";
 
 const LINKS = [
@@ -24,32 +25,57 @@ export function Brand() {
   );
 }
 
+function isActive(href: string, pathname: string) {
+  if (href === "/invitations") return pathname === "/invitations" || pathname.startsWith("/invite/");
+  if (href === "/order") return pathname === "/order";
+  if (href === "/door") return pathname === "/door";
+  if (href === "/payments") return pathname === "/payments";
+  if (href === "/admin") return pathname === "/admin";
+  return false;
+}
+
 export default function TopNav() {
   const pathname = usePathname() || "/";
+  const [scrolled, setScrolled] = useState(false);
+  const navRef = useRef<HTMLElement>(null);
+  const [pill, setPill] = useState<{ x: number; w: number } | null>(null);
+
+  // Shadow only after the page actually scrolls (§8).
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 4);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  // Active pill glides to the current link instead of jumping.
+  useEffect(() => {
+    const measure = () => {
+      const nav = navRef.current;
+      const active = nav?.querySelector<HTMLElement>("a.active");
+      if (!nav || !active) { setPill(null); return; }
+      setPill({ x: active.offsetLeft, w: active.offsetWidth });
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [pathname]);
+
   return (
-    <header className="topnav">
+    <header className={`topnav${scrolled ? " scrolled" : ""}`}>
       <div className="topnav-inner">
         <Brand />
-        <nav className="topnav-links" aria-label="Main">
+        <nav className="topnav-links" aria-label="Main" ref={navRef}>
+          {pill && (
+            <span className="nav-pill" aria-hidden="true"
+              style={{ transform: `translateX(${pill.x}px)`, width: pill.w }} />
+          )}
           {LINKS.map((l) => {
-            const active =
-              l.href === "/invitations"
-                ? pathname === "/invitations" || pathname.startsWith("/invite/")
-                : l.href === "/order"
-                  ? pathname === "/order"
-                  : l.href === "/door"
-                    ? pathname === "/door"
-                    : l.href === "/payments"
-                      ? pathname === "/payments"
-                      : l.href === "/admin"
-                      ? pathname === "/admin"
-                      : false;
+            const active = isActive(l.href, pathname);
             return (
-              <Link
-                key={l.href + l.label}
-                href={l.href}
-                className={[active ? "active" : "", l.admin ? "nav-admin" : ""].filter(Boolean).join(" ") || undefined}
-              >
+              <Link key={l.href + l.label} href={l.href} prefetch
+                aria-current={active ? "page" : undefined}
+                className={[active ? "active" : "", l.admin ? "nav-admin" : ""].filter(Boolean).join(" ") || undefined}>
                 {l.label}
               </Link>
             );

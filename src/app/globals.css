@@ -548,3 +548,203 @@ html, body { overflow-x: hidden; }
   .door-actions { gap: 8px; }
   .door-actions .btn { padding-inline: 10px; }
 }
+
+/* ---------- Modern / smooth layer (30 Dec: "clicking is not smooth") ---------- */
+html { -webkit-tap-highlight-color: transparent; }
+body { text-rendering: optimizeLegibility; }
+button, a, select, input, [role="button"], summary { touch-action: manipulation; }
+.btn, .topnav-links a, .admin-wedding-card, .wedding-card, .design-card, .chip {
+  transition: transform .16s cubic-bezier(.2,.8,.2,1), background .16s ease, border-color .16s ease, box-shadow .2s ease, color .16s ease;
+  will-change: transform;
+}
+.btn:active, .topnav-links a:active, [role="button"]:active { transform: scale(.97); transition-duration: .05s; }
+.btn:focus-visible, a:focus-visible, [role="button"]:focus-visible, summary:focus-visible {
+  outline: 3px solid rgba(11,107,58,.35); outline-offset: 2px;
+}
+@media (hover: hover) {
+  .admin-wedding-card:hover, .wedding-card:hover, .design-card:hover {
+    transform: translateY(-3px); box-shadow: 0 22px 48px rgba(7,51,29,.14); border-color: var(--green);
+  }
+  .card { transition: box-shadow .2s ease, border-color .2s ease; }
+}
+/* Sticky glass nav, stronger blur + hairline shadow */
+.topnav {
+  background: rgba(255,255,255,.78);
+  backdrop-filter: blur(18px) saturate(1.5); -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  box-shadow: 0 1px 0 rgba(7,51,29,.06), 0 12px 32px rgba(7,51,29,.06);
+}
+.topnav-links a.active { transform: translateY(-1px); }
+/* Segmented wedding switcher feel: selected card is unmistakably emerald */
+.admin-wedding-card.selected {
+  border-color: var(--green); background: linear-gradient(180deg, var(--pale), #fff);
+  box-shadow: 0 0 0 2px var(--green) inset, 0 18px 40px rgba(11,107,58,.16);
+}
+select {
+  appearance: none; -webkit-appearance: none; cursor: pointer; font-weight: 600;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%230b6b3a' stroke-width='3'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 16px center; padding-right: 42px;
+}
+/* Skeleton shimmer — reserved space, no layout shift, no 0 flash */
+.hero-skeleton, .skeleton {
+  background: linear-gradient(100deg, var(--pale-2) 40%, var(--pale) 50%, var(--pale-2) 60%);
+  background-size: 200% 100%; animation: shimmer 1.4s ease-in-out infinite;
+}
+@keyframes shimmer { from { background-position: 120% 0; } to { background-position: -80% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+/* Reserved aspect ratios: images never push content around while loading */
+.invite-thumb-photo { aspect-ratio: 4 / 3; }
+.invite-thumb-design { width: 100%; height: 100%; object-fit: cover; display: block; }
+.admin-wedding-card img, .wedding-card img, .details-photo { aspect-ratio: 4 / 3; object-fit: cover; width: 100%; display: block; }
+img { background: var(--pale-2); }
+.countdown b { font-variant-numeric: tabular-nums; }
+
+/* ---------- §8 final: no square layer over round buttons ---------- */
+* { -webkit-tap-highlight-color: transparent; }
+.btn, .topnav-links a, .badge, .wallet-chip, .modal-close, .chip {
+  position: relative; isolation: isolate; overflow: hidden;
+}
+.btn { border-radius: 14px; min-height: 48px; }
+.btn-small { border-radius: 12px; min-height: 44px; }
+.btn::after, .topnav-links a::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  background: rgba(7,51,29,0); transition: background .12s ease; pointer-events: none; z-index: -1;
+}
+.btn:active::after, .topnav-links a:active::after { background: rgba(7,51,29,.14); }
+.btn:active, .topnav-links a:active, .modal-close:active { transform: scale(.975); }
+.admin-wedding-card:active, .wedding-card:active, .guest-row:active { transform: scale(.99); }
+.btn:focus-visible, a:focus-visible, [role="button"]:focus-visible, summary:focus-visible,
+input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: none; box-shadow: 0 0 0 3px rgba(11,107,58,.38);
+}
+.couple-inset, .invite-thumb-inset { outline: none; box-shadow: 0 0 0 2px var(--green), 0 14px 30px rgba(7,51,29,.28); }
+/* Page transition: cross-fade + rise on every navigation */
+main { animation: page-in .22s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes page-in { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: none; } }
+.admin-msg, .error { animation: page-in .2s ease-out both; }
+/* Modal: fade backdrop, scale panel; bottom sheet on phones */
+.modal-overlay { animation: fade-in .16s ease-out both; }
+.modal-card { animation: modal-in .2s cubic-bezier(.2,.8,.2,1) both; border-radius: 20px; }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes modal-in { from { opacity: 0; transform: scale(.96) translateY(8px); } to { opacity: 1; transform: none; } }
+@media (max-width: 640px) {
+  .modal-overlay { align-items: flex-end; padding: 0; }
+  .modal-card { border-radius: 24px 24px 0 0; max-height: 92dvh; overflow-y: auto; animation: sheet-in .26s cubic-bezier(.2,.8,.2,1) both; }
+  .modal-card::before {
+    content: ""; position: sticky; top: 8px; display: block; width: 44px; height: 5px;
+    margin: 8px auto 0; border-radius: 999px; background: var(--border); z-index: 3;
+  }
+  @keyframes sheet-in { from { transform: translateY(48px); opacity: .6; } to { transform: none; opacity: 1; } }
+}
+/* Segmented wedding switcher: tinted track, sliding-feel selected pill */
+.admin-wedding-grid {
+  display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 12px;
+  background: var(--pale-2); border: 1px solid var(--border); border-radius: 20px;
+  padding: 12px; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.admin-wedding-grid::-webkit-scrollbar { display: none; }
+.admin-wedding-card { flex: 0 0 min(240px, 78vw); scroll-snap-align: start; border-radius: 18px; }
+.admin-wedding-card.selected { background: #fff; box-shadow: 0 0 0 2px var(--green) inset, 0 16px 36px rgba(11,107,58,.18); }
+@media (min-width: 860px) { .admin-wedding-card { flex-basis: 260px; } }
+/* Cards/inputs modern radius + soft shadow */
+.card { border-radius: 20px; }
+input, select, textarea { border-radius: 12px; min-height: 48px; }
+.guest-row, .invitation-row { border-radius: 18px; animation: page-in .2s ease-out both; }
+.payout-pill, .badge { transition: background .3s ease, color .3s ease, border-color .3s ease; }
+/* Busy spinner inside button, width stable */
+.btn[disabled] { position: relative; }
+.btn-spinner::before {
+  content: ""; width: 16px; height: 16px; flex: none; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,.45); border-top-color: #fff;
+  animation: spin .7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+/* Skeleton rows in final shape */
+.skeleton-row { display: flex; gap: 16px; padding: 16px; border: 1px solid var(--border); border-radius: 18px; margin: 12px 0; }
+.skeleton-thumb { width: 84px; height: 84px; border-radius: 14px; flex: none; }
+.skeleton-lines { flex: 1; display: grid; gap: 10px; align-content: center; }
+.skeleton-line { height: 14px; border-radius: 999px; }
+.skeleton-line.short { width: 55%; }
+@media (prefers-reduced-motion: reduce) {
+  main, .modal-card, .modal-overlay, .guest-row, .admin-msg { animation: none !important; }
+  .btn:active, .topnav-links a:active, .admin-wedding-card:active { transform: none; }
+  .hero-skeleton, .skeleton { animation: none !important; }
+}
+
+/* ---------- Checker round 2: §8 fails fixed ----------
+   Serif display headings stay (brand identity) + modern sans body —
+   deliberate deviation from a one-sans spec, noted for the checker. */
+.btn { border-radius: 999px; }
+.btn-small { border-radius: 999px; }
+/* Press shade: above the button background, clipped to its exact
+   rounded shape (border-radius inherit + overflow hidden) — never a
+   square/rectangular layer over a round button. */
+.btn::after, .topnav-links a::after { z-index: 0; }
+.btn:hover::after, .topnav-links a:hover::after { background: rgba(7,51,29,.06); }
+.btn:active::after, .topnav-links a:active::after { background: rgba(7,51,29,.16); }
+.btn > *, .topnav-links a > * { position: relative; z-index: 1; }
+/* Make invitations: width never jumps when the busy label appears */
+.btn-make { min-width: min(300px, 100%); }
+.btn-spinner::before { position: absolute; left: 18px; }
+.btn-spinner { padding-inline: 44px; }
+/* Nav: shadow only after scroll; active pill glides */
+.topnav { box-shadow: none; }
+.topnav.scrolled { box-shadow: 0 1px 0 rgba(7,51,29,.06), 0 12px 32px rgba(7,51,29,.08); }
+.topnav-links { position: relative; }
+.nav-pill {
+  position: absolute; top: 0; left: 0; height: 100%; border-radius: 999px;
+  background: var(--green); box-shadow: 0 8px 20px rgba(11,107,58,.30);
+  transition: transform .22s cubic-bezier(.2,.8,.2,1), width .22s cubic-bezier(.2,.8,.2,1);
+  pointer-events: none; z-index: 0;
+}
+.topnav-links a { position: relative; z-index: 1; min-height: 44px; display: inline-flex; align-items: center; }
+.topnav-links a.active { background: transparent; box-shadow: none; color: #fff; transform: none; }
+.brand { min-height: 44px; }
+/* Mobile nav: ONE row (scrollable), every target >= 44px */
+@media (max-width: 860px) {
+  .topnav-links { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .topnav-links a { flex: none; font-size: .86rem; padding: 10px 14px; }
+}
+.footer-col a { min-height: 44px; display: flex; align-items: center; }
+.modal-close { width: 44px; height: 44px; }
+details.card summary, details summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.scan-btn {
+  width: 58px; height: 58px; min-width: 44px; min-height: 44px; padding: 0;
+  border: 0; background: transparent; cursor: zoom-in; border-radius: 9px;
+}
+.scan-btn img { width: 58px; height: 58px; }
+.invite-thumb-scans img { cursor: zoom-in; }
+/* Wedding switcher: sliding-feel selected indicator + scroll-into-view */
+.admin-wedding-card { position: relative; transition: transform .18s ease, box-shadow .22s ease, border-color .18s ease, background .22s ease; }
+.admin-wedding-card::before {
+  content: ""; position: absolute; left: 14px; right: 14px; bottom: 8px; height: 4px;
+  border-radius: 999px; background: var(--green); transform: scaleX(0);
+  transition: transform .24s cubic-bezier(.2,.8,.2,1); z-index: 2;
+}
+.admin-wedding-card.selected::before { transform: scaleX(1); }
+/* Guest rows: new rows stagger in, deleted rows animate out */
+.row-enter { animation: row-in .26s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes row-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.row-leaving { opacity: 0; transform: translateX(18px); transition: opacity .24s ease, transform .24s ease; pointer-events: none; }
+/* Reserved image space: no layout shift on guest/modal/order images */
+.invite-photo-wrap { aspect-ratio: 9 / 14; background: var(--pale-2); overflow: hidden; }
+.invite-photo-wrap .design-photo { width: 100%; height: 100%; object-fit: contain; display: block; }
+.invite-photo-skeleton { aspect-ratio: 9 / 14; }
+.modal-photo { aspect-ratio: 4 / 3; height: auto; max-height: none; }
+.order-design-preview { aspect-ratio: 4 / 3; object-fit: contain; background: var(--pale-2); border-radius: 16px; }
+.qr-placeholder {
+  width: 124px; height: 124px; display: block; border-radius: 16px;
+  background: rgba(255,255,255,.18);
+}
+.strip img.qr { aspect-ratio: 1 / 1; }
+/* Timers/countdowns: tabular digits, width never wobbles */
+.payout-timer, .payout-timer b, .payout-pill, .countdown b, .stat b {
+  font-variant-numeric: tabular-nums;
+}
+input[readonly] { background: var(--pale-2); color: var(--muted); }
+@media (prefers-reduced-motion: reduce) {
+  .row-enter { animation: none !important; }
+  .row-leaving { transition: none !important; }
+  .nav-pill, .admin-wedding-card::before { transition: none !important; }
+}

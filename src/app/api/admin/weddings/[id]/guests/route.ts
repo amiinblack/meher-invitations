@@ -20,7 +20,10 @@ async function POSTHandler(req: NextRequest, { params }: { params: { id: string 
     .from("guests").select("id", { count: "exact", head: true }).eq("wedding_id", params.id);
   if (wedding.guest_limit > 0 && (existing || 0) + count > wedding.guest_limit) {
     return NextResponse.json(
-      { error: `Guest limit reached (${wedding.guest_limit}). ${existing} invitations already made.` },
+      {
+        error: `This wedding's guest limit is ${wedding.guest_limit} and ${existing || 0} invitations are already made, so these were not added. Raise the limit below if you need more.`,
+        limit: wedding.guest_limit, existing: existing || 0, requested: count, saved: 0,
+      },
       { status: 400 }
     );
   }
@@ -40,9 +43,11 @@ async function POSTHandler(req: NextRequest, { params }: { params: { id: string 
   }));
 
   const { data, error } = await supabase.from("guests").insert(rows).select();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  await audit(params.id, admin.email, "invitations_created", `${count} invitation(s)`);
-  return NextResponse.json({ guests: data });
+  if (error) return NextResponse.json({ error: error.message, saved: 0, requested: count }, { status: 500 });
+  const saved = data || [];
+  await audit(params.id, admin.email, "invitations_created", `${saved.length} invitation(s)`);
+  // Confirm exactly what was saved so Admin never shows fake success (§7.2).
+  return NextResponse.json({ guests: saved, saved: saved.length, requested: count });
 }
 
 // apiErrorWrapper: every API error is JSON, never an empty 500.

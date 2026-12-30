@@ -65,7 +65,12 @@ export function weddingPhoto(w: WeddingLike | null | undefined): string | null {
  */
 export function couplePhoto(w: WeddingLike | null | undefined): string | null {
   if (!w) return null;
+  // Each wedding's OWN photo inside its invitation: uploaded couple photo
+  // first, then that wedding's design photo (which is the couple's photo
+  // they brought), then the permanent couple's own design. Never another
+  // couple's. (30 Dec live bug: design-only weddings got no inset at all.)
   if (w.couple_photo_url) return w.couple_photo_url;
+  if (w.design_photo_url) return w.design_photo_url;
   return permanentFor(w)?.design_photo_url ?? null;
 }
 
@@ -112,15 +117,22 @@ export function dedupeWeddings<T extends WeddingLike>(rows: T[]): T[] {
     const tb = safeTime(b.created_at) ?? safeTime(b.starts_at) ?? 0;
     return ta - tb;
   });
-  const seen = new Set<string>();
+  const seen = new Map<string, number>();
   const out: T[] = [];
   for (const w of ordered) {
     const k = isPermanentCouple(w)
       ? `house|${coupleKey(w)}`
       : `${coupleKey(w)}|${safeTime(w.starts_at) ?? "nodate"}`;
-    if (seen.has(k)) continue;
-    seen.add(k);
-    out.push(w.design_photo_url || w.couple_photo_url ? w : { ...w, design_photo_url: weddingPhoto(w) });
+    const row = w.design_photo_url || w.couple_photo_url ? w : { ...w, design_photo_url: weddingPhoto(w) };
+    const at = seen.get(k);
+    if (at === undefined) {
+      seen.set(k, out.length);
+      out.push(row);
+    } else if (Number((w as any).invitation_count || 0) > Number((out[at] as any).invitation_count || 0)) {
+      // Duplicate rows: the one actually holding invitations wins, so Admin
+      // can never be shown 0 while invitations exist on the other row (§7).
+      out[at] = row;
+    }
   }
   return sortByStart(out);
 }

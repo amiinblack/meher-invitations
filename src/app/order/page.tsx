@@ -15,6 +15,8 @@ export default function OrderPage() {
   const [designUrl, setDesignUrl] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [gpsBusy, setGpsBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
 
   const totals = useMemo(() => {
     const subtotal = (Number(form.amount) || 0) * (Number(form.people) || 0);
@@ -30,14 +32,19 @@ export default function OrderPage() {
   const set = (k: string) => (e: any) => setForm({ ...form, [k]: e.target.value });
 
   function fetchGps() {
+    if (gpsBusy) return;
     if (!navigator.geolocation) return setMsg("GPS not available — type the location instead.");
+    setGpsBusy(true); setMsg("Getting your location…");
     navigator.geolocation.getCurrentPosition(
-      (p) => { setGps({ lat: p.coords.latitude, lng: p.coords.longitude }); setMsg("Hotel location saved from GPS."); },
-      () => setMsg("Could not fetch location — type it as text instead.")
+      (p) => { setGps({ lat: p.coords.latitude, lng: p.coords.longitude }); setMsg("Hotel location saved from GPS."); setGpsBusy(false); },
+      () => { setMsg("Could not fetch location — type it as text instead."); setGpsBusy(false); },
+      { timeout: 15000 }
     );
   }
 
   async function uploadDesign(file: File) {
+    if (uploading) return;
+    setUploading(true);
     try {
       const fd = new FormData();
       fd.append("file", file);
@@ -48,11 +55,12 @@ export default function OrderPage() {
       else setMsg(d.error || "Upload failed — please try again.");
     } catch {
       setMsg("Upload failed — check your connection and try again.");
-    }
+    } finally { setUploading(false); }
   }
 
   async function submit(e: any) {
     e.preventDefault();
+    if (busy) return;
     setBusy(true); setMsg("");
     try {
       const startsAt = form.starts_at ? new Date(form.starts_at) : null;
@@ -98,14 +106,15 @@ export default function OrderPage() {
           {DESIGNS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
         </select>
         <label>Or bring your own design photo</label>
-        <input type="file" accept="image/jpeg,image/png,image/webp"
+        <input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading}
                onChange={(e) => e.target.files?.[0] && uploadDesign(e.target.files[0])} />
-        {designUrl && <img className="design-photo" src={designUrl} alt="Your design" />}
+        {uploading && <p className="muted" role="status">Uploading design photo…</p>}
+        {designUrl && <img loading="lazy" decoding="async" className="design-photo order-design-preview" src={designUrl} alt="Your design" />}
         <label>Hotel / hall</label>
         <input value={form.hotel || ""} onChange={set("hotel")} />
         <label>Location (type it)</label>
         <input value={form.location_text || ""} onChange={set("location_text")} placeholder="Road, area, city" />
-        <p><button type="button" className="btn btn-ghost btn-small" onClick={fetchGps}>Use my current location</button>
+        <p><button type="button" className="btn btn-ghost btn-small" onClick={fetchGps} disabled={gpsBusy}>{gpsBusy ? "Getting location…" : "Use my current location"}</button>
         {gps && <span className="muted"> GPS saved</span>}</p>
         <div className="grid2">
           <div><label>Amount per person ($)</label><input type="number" min="0" step="0.01" value={form.amount} onChange={set("amount")} /></div>
@@ -121,7 +130,7 @@ export default function OrderPage() {
         </div>
         <label>Message (short)</label>
         <input value={form.message || ""} onChange={set("message")} />
-        <p className="center"><button className="btn" disabled={busy}>{busy ? "Sending…" : "Send order"}</button></p>
+        <p className="center"><button className={`btn${busy ? " btn-spinner" : ""}`} disabled={busy || uploading}>{busy ? "Sending order…" : "Send order"}</button></p>
         {msg && <p className="center">{msg}</p>}
       </form>
     </main>

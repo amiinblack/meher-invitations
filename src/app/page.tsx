@@ -6,6 +6,7 @@ import {
   PERMANENT_WEDDINGS,
   InvitationFinder,
   WeddingCards,
+  WeddingCardsSkeleton,
   fmtDate,
   fmtShort,
   useWeddings,
@@ -29,6 +30,30 @@ const JOURNEY = [
   { icon: "wallet", title: "Paid", text: "Your sooryo arrives in full, paid by us. Payment secure — no one leaves until paid." },
 ];
 
+/** Live countdown — ticks every second WITHOUT re-rendering the page. */
+function Countdown({ startsAt }: { startsAt?: string | null }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const diff = Math.max(0, (safeTime(startsAt) ?? now) - now);
+  const cd = {
+    days: Math.floor(diff / 864e5),
+    hours: Math.floor(diff / 36e5) % 24,
+    mins: Math.floor(diff / 6e4) % 60,
+    secs: Math.floor(diff / 1e3) % 60,
+  };
+  return (
+    <div className="countdown" aria-label="Countdown to the wedding">
+      <div><b>{cd.days}</b>days</div>
+      <div><b>{cd.hours}</b>hours</div>
+      <div><b>{cd.mins}</b>mins</div>
+      <div><b>{cd.secs}</b>secs</div>
+    </div>
+  );
+}
+
 export default function Home() {
   const { allWeddings, loaded, error, now } = useWeddings();
 
@@ -49,13 +74,6 @@ export default function Home() {
     [allWeddings, heroId]
   );
 
-  const diff = current ? Math.max(0, (safeTime(current.starts_at) ?? now) - now) : 0;
-  const cd = {
-    days: Math.floor(diff / 864e5),
-    hours: Math.floor(diff / 36e5) % 24,
-    mins: Math.floor(diff / 6e4) % 60,
-    secs: Math.floor(diff / 1e3) % 60,
-  };
 
   return (
     <main>
@@ -95,12 +113,7 @@ export default function Home() {
               <div className="current-wedding">
                 <div className="cw-names">{current.groom_name} &amp; {current.bride_name}</div>
                 <div className="cw-meta">{fmtDate(current.starts_at)} · {current.venue}</div>
-                <div className="countdown" aria-label="Countdown to the wedding">
-                  <div><b>{cd.days}</b>days</div>
-                  <div><b>{cd.hours}</b>hours</div>
-                  <div><b>{cd.mins}</b>mins</div>
-                  <div><b>{cd.secs}</b>secs</div>
-                </div>
+                <Countdown startsAt={current.starts_at} />
               </div>
             )}
           </div>
@@ -110,7 +123,7 @@ export default function Home() {
               {!current ? (
                 <div className="art hero-skeleton" aria-label="Loading invitation" />
               ) : weddingPhoto(current) ? (
-                <img className="art" src={weddingPhoto(current) as string} alt="Invitation design" />
+                <img className="art" src={weddingPhoto(current) as string} alt="Invitation design" fetchPriority="high" decoding="async" />
               ) : (
                 <ArchArtwork variant={variantFor(current)} className="art" />
               )}
@@ -140,12 +153,12 @@ export default function Home() {
               <div className="qr-card">
                 <QrArt seed={3} className="qr-art" />
                 <b>1 · Door</b>
-                <small>Entry check-in</small>
+                <small>Entry check-in · illustration</small>
               </div>
               <div className="qr-card">
                 <QrArt seed={7} className="qr-art" />
                 <b>2 · Get paid</b>
-                <small>Payment secure</small>
+                <small>Payment secure · illustration</small>
               </div>
             </div>
             <p className="hero-caption">
@@ -178,7 +191,7 @@ export default function Home() {
           {error && <p className="error center" style={{ marginTop: 28 }}>{error}</p>}
 
 
-          <WeddingCards weddings={allWeddings} now={now} />
+          {loaded ? <WeddingCards weddings={allWeddings} now={now} /> : <WeddingCardsSkeleton />}
         </div>
       </section>
 
@@ -258,7 +271,7 @@ export default function Home() {
           <div className="design-grid">
             {DESIGNS.map((d) => (
               <article className="design-card" key={d.key}>
-                <div className="design-arch"><img src={d.photo} alt={`${d.name} invitation design`} /></div>
+                <div className="design-arch"><img loading="lazy" decoding="async" src={d.photo} alt={`${d.name} invitation design`} /></div>
                 <h3>{d.name}</h3>
                 <p>{d.blurb}</p>
                 <Link className="btn btn-ghost btn-small" href={`/order?design=${d.key}`}>

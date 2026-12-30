@@ -25,6 +25,25 @@ function money(cents: any) {
 
 type Filter = "waiting" | "late" | "paid" | "all";
 
+function payoutState(p: any, at: number = Date.now()) {
+  const created = safeTime(p.created_at);
+  const elapsed = created === null ? 0 : Math.max(0, (at - created) / 1000);
+  if (p.status === "paid") return { kind: "paid" as const, elapsed, left: 0, lateBy: 0 };
+  if (elapsed > FIVE_MINUTES) return { kind: "late" as const, elapsed, left: 0, lateBy: elapsed - FIVE_MINUTES };
+  if (FIVE_MINUTES - elapsed <= 120) return { kind: "getting-late" as const, elapsed, left: FIVE_MINUTES - elapsed, lateBy: 0 };
+  return { kind: "waiting" as const, elapsed, left: FIVE_MINUTES - elapsed, lateBy: 0 };
+}
+
+function useNowTick(active: boolean) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [active]);
+  return now;
+}
+
 /**
  * Payments page (admin only): who has requested, who is still waiting,
  * who is getting late against the 5-minute promise, and Mark paid.
@@ -40,7 +59,10 @@ export default function PaymentsPage() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<Filter>("waiting");
-  const [now, setNow] = useState(Date.now());
+  const [signingIn, setSigningIn] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const payoutsSeq = useRef(0);
+  const selectedRef = useRef("all");
   const [confirmId, setConfirmId] = useState<string>("");
   const [busyId, setBusyId] = useState<string>("");
   const [msg, setMsg] = useState("");
@@ -60,11 +82,8 @@ export default function PaymentsPage() {
     return () => sub.subscription.unsubscribe();
   }, []);
 
-  // Timers tick every second.
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
+  // Timers tick inside each payout card / summary only — the page
+  // itself never re-renders every second.
 
   // Wedding selector: real weddings from the API (house four are seeded there).
   useEffect(() => {
@@ -77,7 +96,9 @@ export default function PaymentsPage() {
         const list = dedupeWeddings(Array.isArray(d.weddings) ? d.weddings : []);
         setWeddings(list);
         const saved = window.localStorage.getItem("payments-wedding-id") || "all";
-        setSelected(saved === "all" || list.some((w: any) => w.id === saved) ? saved : "all");
+        const initial = saved === "all" || list.some((w: any) => w.id === saved) ? saved : "all";
+        selectedRef.current = initial;
+        setSelected(initial);
       } catch {
         setError("Could not load weddings. Please refresh.");
       }
@@ -87,12 +108,16 @@ export default function PaymentsPage() {
   const loadPayouts = useCallback(async () => {
     const s = sessionRef.current;
     if (!s) return;
+    const forSelected = selected;
+    const seq = ++payoutsSeq.current;
     try {
-      const qs = selected !== "all" ? `?wedding_id=${encodeURIComponent(selected)}` : "";
+      const qs = forSelected !== "all" ? `?wedding_id=${encodeURIComponent(forSelected)}` : "";
       const r = await fetch(`/api/admin/payouts${qs}`, {
         headers: { Authorization: `Bearer ${s.access_token}` },
       });
       const d = await r.json().catch(() => ({}));
+      // Wedding switched (or a newer load started): this answer is stale.
+      if (seq !== payoutsSeq.current || selectedRef.current !== forSelected) return;
       if (d.error) {
         setError(r.status === 401 || r.status === 403
           ? "This Google account is not an approved admin. Sign out and sign in with the admin account."
@@ -102,9 +127,10 @@ export default function PaymentsPage() {
         setPayouts(d.payouts || []);
       }
     } catch {
+      if (seq !== payoutsSeq.current || selectedRef.current !== forSelected) return;
       setError("Network error — check your connection. The list keeps trying every 15 seconds.");
     } finally {
-      setLoaded(true);
+      if (seq === payoutsSeq.current && selectedRef.current === forSelected) setLoaded(true);
     }
   }, [selected]);
 
@@ -117,17 +143,21 @@ export default function PaymentsPage() {
   }, [session, loadPayouts]);
 
   async function signIn() {
+    if (signingIn) return;
+    setSigningIn(true);
     const supabase = browserClient();
-    if (!supabase) { setAuthError("Sign-in is not available right now. Please refresh and try again."); return; }
+    if (!supabase) { setAuthError("Sign-in is not available right now. Please refresh and try again."); setSigningIn(false); return; }
     // Same redirect as Admin (the one approved in Supabase). After sign-in you
     // land in Admin; tap Payments above to come back here, still signed in.
     try {
-      await supabase.auth.signInWithOAuth({
+      const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: { redirectTo: `${window.location.origin}/admin` },
       });
+      if (error) { setAuthError("Could not open Google sign-in. Please try again."); setSigningIn(false); }
     } catch {
       setAuthError("Could not open Google sign-in. Please try again.");
+      setSigningIn(false);
     }
   }
 
@@ -140,30 +170,15 @@ export default function PaymentsPage() {
     window.location.href = "/";
   }
 
-  function stateOf(p: any) {
-    const created = safeTime(p.created_at);
-    const elapsed = created === null ? 0 : Math.max(0, (now - created) / 1000);
-    if (p.status === "paid") return { kind: "paid" as const, elapsed };
-    if (elapsed > FIVE_MINUTES) return { kind: "late" as const, elapsed, lateBy: elapsed - FIVE_MINUTES };
-    // Spec: 2:00 or less left = getting late.
-    if (FIVE_MINUTES - elapsed <= 120) return { kind: "getting-late" as const, elapsed, left: FIVE_MINUTES - elapsed };
-    return { kind: "waiting" as const, elapsed, left: FIVE_MINUTES - elapsed };
-  }
+  function stateOf(p: any, at: number = Date.now()) { return payoutState(p, at); }
 
   const summary = useMemo(() => {
-    let waiting = 0, urgent = 0, paid = 0, waitingCents = 0;
+    let waiting = 0, paid = 0;
     for (const p of payouts) {
-      const st = stateOf(p);
-      if (st.kind === "paid") paid++;
-      else {
-        waiting++;
-        waitingCents += p.amount_cents || 0;
-        if (st.kind === "late" || st.kind === "getting-late") urgent++;
-      }
+      if (p.status === "paid") paid++; else waiting++;
     }
-    return { waiting, urgent, paid, waitingCents };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [payouts, now]);
+    return { waiting, paid };
+  }, [payouts]);
 
   const visible = useMemo(() => {
     const waiting = payouts
@@ -173,13 +188,14 @@ export default function PaymentsPage() {
       .filter((p) => p.status === "paid")
       .sort((a, b) => (safeTime(b.paid_at || b.created_at) ?? 0) - (safeTime(a.paid_at || a.created_at) ?? 0));
     if (filter === "waiting") return waiting;
-    if (filter === "late") return waiting.filter((p) => stateOf(p).kind === "late");
+    if (filter === "late") return waiting.filter((p) => stateOf(p).kind === "late"); // refreshed on each 15s load
     if (filter === "paid") return paid;
     return [...waiting, ...paid];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [payouts, filter, now]);
+  }, [payouts, filter]);
 
   async function markPaid(p: any, paid: boolean) {
+    if (busyId) return;
     setBusyId(p.id);
     try {
       const r = await fetch(`/api/admin/payouts/${p.id}`, {
@@ -245,7 +261,7 @@ export default function PaymentsPage() {
             After sign-in you land in Admin — tap <b>Payments</b> above to come back here.
           </p>
           {authError && <p className="error" role="alert">{authError}</p>}
-          <p><button className="btn" onClick={signIn}>Sign in with Google</button></p>
+          <p><button className="btn" onClick={signIn} disabled={signingIn}>{signingIn ? "Opening Google…" : "Sign in with Google"}</button></p>
         </section>
       )}
 
@@ -263,8 +279,13 @@ export default function PaymentsPage() {
             id="payments-wedding"
             value={selected}
             onChange={(e) => {
+              payoutsSeq.current++; // in-flight answer for old wedding is stale
+              selectedRef.current = e.target.value;
               setSelected(e.target.value);
               window.localStorage.setItem("payments-wedding-id", e.target.value);
+              setPayouts([]); // old wedding's payouts/stats never linger
+              setError("");
+              setConfirmId("");
               setLoaded(false);
             }}
           >
@@ -276,12 +297,18 @@ export default function PaymentsPage() {
             ))}
           </select>
 
-          <section className="stats-row payments-stats" aria-label="Payment summary">
-            <div className="stat"><b>{summary.waiting}</b><span>Waiting</span></div>
-            <div className="stat"><b>{summary.urgent}</b><span>Getting late / Late</span></div>
-            <div className="stat"><b>{summary.paid}</b><span>Paid</span></div>
-            <div className="stat"><b>{money(summary.waitingCents)}</b><span>Amount waiting</span></div>
-          </section>
+          {!loaded ? (
+            <section className="stats-row payments-stats" aria-label="Loading payment summary" aria-busy="true">
+              {[0,1,2,3].map((i) => (
+                <div className="stat" key={i} aria-hidden="true">
+                  <div className="skeleton skeleton-line" style={{ width: "45%", height: 30, margin: "0 auto 8px" }} />
+                  <div className="skeleton skeleton-line short" style={{ margin: "0 auto" }} />
+                </div>
+              ))}
+            </section>
+          ) : (
+            <PaymentsSummary payouts={payouts} />
+          )}
 
           <div className="payments-filters" role="group" aria-label="Filter payment requests">
             {FILTERS.map((f) => (
@@ -294,10 +321,31 @@ export default function PaymentsPage() {
                 {f.label}
               </button>
             ))}
-            <button className="btn btn-ghost btn-small" onClick={loadPayouts}>Refresh now</button>
+            <button className="btn btn-ghost btn-small" disabled={refreshing}
+              onClick={async () => { if (refreshing) return; setRefreshing(true); try { await loadPayouts(); } finally { setRefreshing(false); } }}>
+              {refreshing ? "Refreshing…" : "Refresh now"}
+            </button>
           </div>
 
-          {!loaded && <p className="center muted">Loading payments…</p>}
+          {!loaded && (
+            <div aria-label="Loading payments" aria-busy="true">
+              {[0,1].map((i) => (
+                <article className="card payout-card" key={i} aria-hidden="true">
+                  <div className="payout-top">
+                    <div style={{ flex: 1 }}>
+                      <div className="skeleton skeleton-line" style={{ width: "45%", height: 26 }} />
+                      <div className="skeleton skeleton-line short" style={{ marginTop: 10 }} />
+                    </div>
+                    <div className="skeleton skeleton-line" style={{ width: 90, height: 34 }} />
+                  </div>
+                  <div className="skeleton" style={{ height: 64, borderRadius: 16, margin: "14px 0" }} />
+                  <div className="skeleton skeleton-line" style={{ width: "65%" }} />
+                  <div className="skeleton" style={{ height: 54, borderRadius: 999, marginTop: 18 }} />
+                </article>
+              ))}
+              <p className="center muted">Loading payments…</p>
+            </div>
+          )}
 
           {loaded && visible.length === 0 && (
             <section className="card center">
@@ -327,30 +375,11 @@ export default function PaymentsPage() {
                   </div>
                   <div>
                     <div className="payout-amount">{money(p.amount_cents)}</div>
-                    <span className={`badge payout-pill payout-pill-${st.kind}`}>
-                      {st.kind === "waiting" && "Waiting"}
-                      {st.kind === "getting-late" && "Getting late"}
-                      {st.kind === "late" && `LATE by ${fmtClock(st.lateBy)}`}
-                      {st.kind === "paid" && (tookSeconds > FIVE_MINUTES ? "Paid late" : "Paid")}
-                    </span>
+                    <PayoutPill p={p} tookSeconds={tookSeconds} />
                   </div>
                 </div>
 
-                <div className="payout-timer" aria-label="Five minute timer">
-                  {st.kind === "waiting" && (
-                    <><b>{fmtClock(st.left)}</b> left · waiting {fmtClock(st.elapsed)}</>
-                  )}
-                  {st.kind === "getting-late" && (
-                    <><b>{fmtClock(st.left)}</b> left — getting late · waiting {fmtClock(st.elapsed)}</>
-                  )}
-                  {st.kind === "late" && (
-                    <><b>LATE by {fmtClock(st.lateBy)}</b> · waiting {fmtClock(st.elapsed)}</>
-                  )}
-                  {st.kind === "paid" && (
-                    <><Icon name="check" size={20} /> <b>{tookSeconds > FIVE_MINUTES ? `Paid late · paid in ${fmtClock(tookSeconds)}` : `Paid in ${fmtClock(tookSeconds)}`}</b>
-                      {p.paid_at ? ` · Paid ${fmtTime(p.paid_at)}` : ""}</>
-                  )}
-                </div>
+                <PayoutTimer p={p} tookSeconds={tookSeconds} />
 
                 <p className="payout-details">
                   <b>{p.payment_type}</b> · holder {p.holder_name}<br />
@@ -404,5 +433,64 @@ export default function PaymentsPage() {
         </>
       )}
     </main>
+  );
+}
+
+/** Summary ticks on its own — urgent count stays live, page does not. */
+function PaymentsSummary({ payouts }: { payouts: any[] }) {
+  const now = useNowTick(payouts.some((p) => p.status !== "paid"));
+  let waiting = 0, urgent = 0, paid = 0, waitingCents = 0;
+  for (const p of payouts) {
+    const st = payoutState(p, now);
+    if (st.kind === "paid") paid++;
+    else {
+      waiting++;
+      waitingCents += p.amount_cents || 0;
+      if (st.kind === "late" || st.kind === "getting-late") urgent++;
+    }
+  }
+  return (
+    <section className="stats-row payments-stats" aria-label="Payment summary">
+      <div className="stat"><b>{waiting}</b><span>Waiting</span></div>
+      <div className="stat"><b>{urgent}</b><span>Getting late / Late</span></div>
+      <div className="stat"><b>{paid}</b><span>Paid</span></div>
+      <div className="stat"><b>{money(waitingCents)}</b><span>Amount waiting</span></div>
+    </section>
+  );
+}
+
+function PayoutPill({ p, tookSeconds }: { p: any; tookSeconds: number }) {
+  const now = useNowTick(p.status !== "paid");
+  const st = payoutState(p, now);
+  return (
+    <span className={`badge payout-pill payout-pill-${st.kind}`}>
+      {st.kind === "waiting" && "Waiting"}
+      {st.kind === "getting-late" && "Getting late"}
+      {st.kind === "late" && `LATE by ${fmtClock(st.lateBy)}`}
+      {st.kind === "paid" && (tookSeconds > FIVE_MINUTES ? "Paid late" : "Paid")}
+    </span>
+  );
+}
+
+/** Only these digits re-render every second. */
+function PayoutTimer({ p, tookSeconds }: { p: any; tookSeconds: number }) {
+  const now = useNowTick(p.status !== "paid");
+  const st = payoutState(p, now);
+  return (
+    <div className="payout-timer" aria-label="Five minute timer">
+      {st.kind === "waiting" && (
+        <><b>{fmtClock(st.left)}</b> left · waiting {fmtClock(st.elapsed)}</>
+      )}
+      {st.kind === "getting-late" && (
+        <><b>{fmtClock(st.left)}</b> left — getting late · waiting {fmtClock(st.elapsed)}</>
+      )}
+      {st.kind === "late" && (
+        <><b>LATE by {fmtClock(st.lateBy)}</b> · waiting {fmtClock(st.elapsed)}</>
+      )}
+      {st.kind === "paid" && (
+        <><Icon name="check" size={20} /> <b>{tookSeconds > FIVE_MINUTES ? `Paid late · paid in ${fmtClock(tookSeconds)}` : `Paid in ${fmtClock(tookSeconds)}`}</b>
+          {p.paid_at ? ` · Paid ${fmtTime(p.paid_at)}` : ""}</>
+      )}
+    </div>
   );
 }

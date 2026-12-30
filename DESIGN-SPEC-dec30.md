@@ -256,3 +256,145 @@ Public `/invitations` cards and homepage stay as they are (design photo only) �
 38. [ ] Two guests shared one after the other: each WhatsApp photo has that guest's own name + own two scans + own link; no mix-up.
 39. [ ] Cancelling the share sheet: no error, button resets, nothing marked sent; tapping again works.
 40. [ ] Desktop/no-file-share fallback: photo downloads, WhatsApp opens with caption written, Admin shows the plain attach instruction; photo-making failure shows its plain line and link-only still works.
+
+---
+
+## 7. Invitations must survive refresh — persistence and honest counts (30 Dec voice call)
+
+User's words: *"We are making about ten invitations and now when we refresh we have zero invitations here."*
+
+**The rule, plain:** invitations Admin makes are saved for real, and Admin always sees the truth. Refreshing the page, closing and reopening Admin, or switching away and back must never make made invitations disappear, and the screen must never show `0` when invitations exist. If something did not save, the site says so honestly at the moment it happens — it never shows success first and loses the invitations later.
+
+### 7.1 Refresh keeps the same wedding, same list, same count
+
+- Admin remembers which wedding was selected. Refresh (or reopening `/admin`) returns to **that same wedding**, with the same `Invitations made (N)`, the same rows, the same stats — nothing resets to the first wedding or to an empty list.
+- While the list is loading after refresh, show `Loading invitations…` — **never flash `Invitations made (0)` or the empty state** before the real count arrives. Zero is only shown when the loaded answer really is zero.
+- If the remembered wedding no longer exists (deleted), land on the first wedding and show a plain line: `That wedding is no longer here, so we opened [names] instead.` Never a silent switch.
+- The same memory applies to the wedding choice on `/door` and `/payments` where practical, so Admin is never quietly looking at a different wedding than the one they think.
+
+### 7.2 Making invitations: success only after saved
+
+- Tapping Add invitations shows a busy state on the button (`Making invitations…`, disabled, no double-tap) until the invitations are actually saved.
+- **Success is shown only after the save is confirmed.** Then: the new invitations appear at the top of Invitations made (as §3), the heading count goes up by the number made, and a short confirmation line shows, e.g. `10 invitations made for [groom] & [bride]. They are saved — refresh and they will still be here.` The count in the heading, the stats row, and the wedding switcher (§7.4) all agree.
+- No invitation row, link, scan or "Just made" strip is ever shown for an invitation that has not been saved. What Admin can copy or send on WhatsApp always exists for real.
+
+### 7.3 When saving fails: honest error, nothing lost quietly
+
+- If the save fails (network, server, limit reached), Admin sees a plain error at the Add invitations card, e.g. `These invitations were not saved. Check your connection and tap Make invitations again.` — the word **not saved** is always there. No success line, no new rows, count unchanged.
+- The form keeps what Admin typed (names, phone, count) so retrying is one tap, not re-typing.
+- Partial saves are stated exactly, never rounded up: e.g. `6 of 10 invitations were saved. 4 were not — tap Make invitations again for the rest.` The list and count show the 6 that exist.
+- Guest-limit refusal is its own plain line naming the numbers, e.g. `This wedding's guest limit is [limit] and [N] invitations are already made, so these were not added. Raise the limit below if you need more.`
+- Loading the list failing is different from an empty list: show `We could not load the invitations for [groom] & [bride].` + `Try again` — never the empty state, never `0`.
+
+### 7.4 Wedding switcher: which wedding, and how many, always obvious
+
+- Every wedding in the Admin switcher shows, on its card/chip: couple names, date, and its invitation count — e.g. `Nafisa & Sultan · 14 Aug 2027 · 10 invitations` (or `No invitations yet` instead of `0 invitations`). Admin can see where the invitations are without opening each wedding.
+- The selected wedding is unmistakable (emerald filled state + `Selected` or check mark), and the Invitations made heading area repeats it: `Invitations made (N)` with a line under it naming the wedding, e.g. `For [groom] & [bride] — every guest's link, photo and two private scans, ready to send.`
+- Switching wedding swaps the whole list and count together, with `Loading invitations…` in between — the previous wedding's rows never linger under the new wedding's name, and the new count never shows before its rows load.
+- Counts in the switcher update immediately when invitations are made or deleted, without refresh.
+
+### 7.5 Empty states: zero explains itself
+
+Zero must never look like lost work. Exact lines by case:
+
+- **This wedding truly has none yet, others do:** `No invitations yet for [groom] & [bride]. Your other weddings have [total] invitations — tap a wedding above to see them, or add invitations for this wedding above.`
+- **No wedding has any yet:** `No invitations yet. Add your first invitations above, then send each guest their link on WhatsApp.` (as §3)
+- **Search/filter matches none:** `No invitations match. Clear search.` (as §3 — unchanged)
+- **Still loading:** `Loading invitations…` only — no count, no empty line (§7.1).
+- **Load failed:** the §7.3 load-error line + `Try again` — never an empty state.
+
+**Must NOT:** show success before the save is confirmed; show `0`/empty while loading or after a load error; silently switch wedding on refresh; keep typed form values only on success and wipe them on failure; let heading count, stats, and switcher count disagree; make Admin guess which wedding a zero belongs to.
+
+### 7.6 Acceptance checklist — addendum (Agency 3, continues §6 numbering)
+
+41. [ ] Make ~10 invitations for a wedding, refresh Admin: same wedding still selected, `Invitations made (10)`, same 10 rows/links/scans; no `0` or empty state flashes while loading.
+42. [ ] Close Admin and reopen it: same wedding, same list and count as before.
+43. [ ] Add invitations button shows `Making invitations…` and cannot double-submit; success line + new rows + count increase appear only after the save is confirmed.
+44. [ ] Simulated save failure (offline/server error): plain `not saved` error, no success line, no new rows, count unchanged, form values kept for one-tap retry.
+45. [ ] Partial save / guest-limit refusal states the exact numbers saved vs not saved; list shows only what exists.
+46. [ ] Switcher card for every wedding shows names + date + its own invitation count (`No invitations yet` when none); selected wedding is unmistakable and named under the Invitations made heading.
+47. [ ] Wedding with invitations vs wedding with none: switching swaps list + count together with loading state between; the empty wedding shows the §7.5 line pointing to where the invitations are — zero never looks like lost work.
+48. [ ] Heading count, stats row, and switcher count agree at all times, including right after making and deleting invitations, without refresh.
+49. [ ] List load failure shows the load-error line + `Try again`, never `0` or the empty state; retry restores the real list.
+50. [ ] Remembered wedding deleted: Admin lands on another wedding with the plain "no longer here" line, not a silent switch or a crash.
+
+---
+
+## 8. Modern, smooth, premium feel — interaction design (30 Dec voice call)
+
+User's words: *"Clicking is actually not smooth. It kind of looks like an old kind of fashion."*
+
+**Supersedes:** the earlier "old UI look" direction, for interaction feel and surface styling. The site must feel like a modern premium product — instant, fluid, polished on a phone. **Kept unchanged:** white background + deep emerald brand, English only, top nav, the whole guest/payment/door system, benefit copy rules, design-photo + bottom-strip + couple-inset invitation. **No animated invitation openings** return — motion here is small, fast, functional polish, never a show guests must wait through.
+
+### 8.1 Instant tap feedback — every tap answers in under 100ms
+
+- Every tappable element (button, card, chip, nav link, row action) shows a visible response **within 100ms of the tap**, before any network or page change completes. No tap ever feels ignored or dead.
+- Buttons: press state = scale down slightly (`scale 0.97–0.98`, ~120ms ease-out) + a touch deeper emerald/neutral fill; release springs back (~160ms). **No ripple effect** — clean scale + shade only.
+- Cards and list rows that are tappable: press state = background tint to soft emerald-grey + scale `0.99`; the whole card is the tap target, minimum height 48px.
+- Busy actions (Making invitations…, Making photo…, Mark paid): button swaps label + small spinner **immediately on tap**, disabled against double-tap, width does not jump.
+- Tap targets minimum 44×44px everywhere, with spacing so adjacent actions (WhatsApp / Copy / Download) never mis-tap.
+- No 300ms tap delay, no double-tap zoom on controls; scrolling stays buttery — momentum scroll, no scroll-jacking, no horizontal sideways scroll at 360px.
+
+### 8.2 Page, tab and wedding-switch transitions
+
+- Navigating between pages (Home / Invitations / Door / Payments / Admin / Order): content cross-fades + rises 6–8px over **180–240ms ease-out**. No blank white flash, no hard cut, no sliding whole pages sideways.
+- Top nav active state moves smoothly: emerald pill/underline glides to the new tab (~200ms), it does not blink off/on.
+- Wedding switching (Admin, Door, Payments, homepage details): old content fades down 120ms, skeleton (§8.3) holds the space, new content fades up — heading, count and rows change **together**, never one before the others (extends §7.4).
+- Modal (wedding details, invitation preview): backdrop fades in 160ms, panel scales `0.96 → 1` + fades 200ms ease-out; on phones it presents as a **bottom sheet** sliding up 260ms with a grab handle, swipe-down / backdrop tap / close button all dismiss, exit 180ms. Focus moves into the sheet and returns to the tapped card on close.
+- Toasts/confirmation lines slide up 200ms, stay readable, dismiss themselves; errors shake **never** — they fade in with the plain words (§7.3).
+
+### 8.3 Loading: skeletons, never blank, never zero
+
+- Every loading surface shows **skeleton shimmer** in the exact shape of what's coming: wedding cards, invitation rows (thumbnail block + name line + action pills), stats row, payments list. Shimmer = soft grey sweep ~1.2s loop, subtle, not flashing.
+- Skeleton space is reserved at final size: when real content arrives, **nothing jumps** (no layout shift, §8.7).
+- §7 rules stand inside the new skin: loading never shows `0`, the empty state, or the previous wedding's rows; `Loading invitations…` may sit under the skeleton but the skeleton is what Admin sees first.
+- Images (design photo, couple inset, thumbnails) fade in 200ms when loaded over a soft emerald-grey placeholder at reserved aspect ratio — never pop in pushing text down, never a broken-image icon; failed image = calm placeholder, no crash (extends §6 fallback).
+
+### 8.4 Sticky glass top nav
+
+- Top nav sticks on scroll with a **frosted glass** bar: white at ~80% opacity + backdrop blur, hairline emerald-grey bottom border, soft shadow appearing only after scrolling starts.
+- Brand mark + name left, links in one row visible on mobile (no hamburger hiding the main pages), active link = emerald pill with white text gliding per §8.2; inactive = deep grey-green text, press state per §8.1.
+- Nav height compact (~56–60px); page content never hides under it; safe-area padding on notched phones.
+- Sign-out / Admin entry stays reachable in the nav area on admin pages, same modern styling — never an old-looking plain text link.
+
+### 8.5 Modern surfaces: cards, radius, shadow, spacing, type
+
+- Cards: white, radius **16–20px**, 1px soft border (emerald-tinted grey), layered soft shadow (small offset, large blur, low opacity) — depth without heaviness. No hard grey boxes, no square corners, no flat old-table look anywhere.
+- Spacing rhythm: 4px base scale; generous card padding (16–20px), section gaps 24–32px, consistent page side padding 16px phone / 24px+ desktop, max content width so lines stay readable.
+- Typography: one modern sans family throughout; clear scale (page title ~28–32px semibold, section ~20px, body 15–16px, small/meta 13px); couple names and counts semibold emerald-dark; meta text muted grey-green; line-height 1.45–1.6; numbers (countdown, timers, amounts) tabular so digits never wobble.
+- Emerald used as accent, not paint: primary buttons, active states, selected wedding, key numbers. Backgrounds stay white / very soft emerald tint sections. Status pills (Waiting / Getting late / LATE / Paid / Checked in) = soft tinted pill + dot, modern, readable at a glance.
+- Inputs: 48px tall, radius 12px, soft border, emerald focus ring (§8.6), floating or top label in small semibold; error = red-tinted border + plain line under the field, never an alert box.
+- Buttons hierarchy: primary = filled emerald, radius 12–14px, semibold white text; secondary = white with emerald border/text; quiet = tinted soft background. One primary action per card/row area (e.g. `WhatsApp photo + link`).
+
+### 8.6 Wedding switcher, Admin list, focus and accessibility
+
+- Wedding switcher becomes a **segmented control** feel: a soft tinted track holding wedding segments (names + date + invitation count per §7.4); selected segment = white/emerald raised pill with shadow that **slides** to the new selection (~220ms); scrollable horizontally only if weddings overflow, with the selected one scrolled into view — never sideways page scroll.
+- Admin Invitations made rows: modern list cards — rounded thumbnail (with couple inset) left, guest name + code + status pills centre, actions as compact pill buttons right/below on phone; row press/hover tint; new rows animate in (fade + rise, staggered max ~40ms apart, capped) so Admin sees what was just made; deleted row fades/collapses out, count updates in the same motion.
+- Payments rows: timer digits tabular, pill colour shifts Waiting → Getting late → LATE with a soft 300ms colour transition, never a blink; Mark paid press feedback instant, row settles to Paid state without page reload.
+- Focus states: visible emerald ring (2px + offset) on keyboard/tap focus for every control; never `outline: none` without a replacement.
+- **Reduced motion respected:** `prefers-reduced-motion` turns off scale/slide/shimmer movement — instant fades or none, skeleton becomes static soft blocks; everything still fully usable.
+- Contrast: body text and pills meet readable contrast on white; emerald text only at sizes/weights that stay legible; touch targets per §8.1.
+
+### 8.7 Performance budget — smooth means fast, not just pretty
+
+- **No layout shift:** reserved aspect ratios for every photo/thumbnail/inset, skeleton sizes = final sizes, button widths stable through busy states, countdown/timer digits tabular. Target: content does not move after it appears.
+- **No re-render storms:** the 1-second countdown/timer tick re-renders only the digits that change — never the whole page, hero, wedding list or Admin rows (the Sultan photo sudden-change class of bug must stay dead). Hero wedding locked once (§5), photos never swap on tick.
+- Images: thumbnails lazy-load below the fold, sized to their display box (no full-size photo in a 60px thumb), modern format; hero/design photo prioritised so first paint is the invitation, not a blank.
+- Nav links **prefetch** their pages so tapping Home/Invitations/Door/Payments/Admin feels instant; page transitions (§8.2) start on tap, data skeletons fill in — never wait for network to show movement.
+- Motion stays on transform/opacity only (GPU-smooth 60fps on a mid phone); no animating width/height/top except the bottom-sheet/modal entrances; shadows static, not animated per frame.
+- First load on a mid phone: nav + hero + first cards visible fast, skeleton for the rest; no long white screen, no spinner-only page.
+
+**Must NOT:** bring back animated invitation openings or any guest-facing show; use ripples, bounce/elastic gimmicks, or slow (>300ms) transitions that make Admin wait; hide main pages behind a hamburger; let polish change any system rule (two scans, one wedding per guest, Get paid hidden until unlock, success only after saved, honest errors); show blank/zero while loading; shift layout after load; re-render the page on every second tick; break 360px layout or reduced-motion.
+
+### 8.8 Acceptance checklist — addendum (Agency 3, continues §7 numbering)
+
+51. [ ] Every button/card/nav tap shows visible press feedback within ~100ms (scale + shade, no ripple); busy buttons swap label/spinner instantly, cannot double-tap, width does not jump.
+52. [ ] Page/tab navigation: content fades+rises 180–240ms, no blank flash or hard cut; nav active pill glides; prefetched pages feel instant.
+53. [ ] Loading everywhere = skeleton shimmer in final shape (cards, invitation rows, stats, payments); never blank, never `0`/empty/previous wedding while loading (§7 holds in the new skin).
+54. [ ] Sticky glass top nav: frosted blur bar, one row on mobile with all main pages, active emerald pill, content never hidden under it, shadow only after scroll.
+55. [ ] Modern surfaces at 360px and desktop: 16–20px radius cards, soft layered shadow, consistent spacing/type scale, tabular numbers, status pills readable; nothing looks like an old grey table/form.
+56. [ ] Wedding switcher = segmented control with sliding selected pill showing names + date + counts; switching swaps heading/count/rows together with skeleton between.
+57. [ ] Admin invitation rows: thumbnail with inset, name/code/pills, pill actions; new rows animate in, delete animates out, counts update in the same motion; payments timer/pill colour transitions smoothly, Mark paid settles without reload.
+58. [ ] Modal = centred scale/fade on desktop, bottom sheet with grab handle on phone; backdrop/close/swipe dismiss; focus enters and returns to the tapped card.
+59. [ ] No layout shift: photos/thumbnails/insets load into reserved space and fade in; text does not move; countdown/timer tick changes only digits — hero photo and lists never swap or flicker on tick.
+60. [ ] Focus ring visible on all controls; `prefers-reduced-motion` disables scale/slide/shimmer movement with everything still usable; 44px+ tap targets, no mis-taps between row actions, no sideways scroll at 360px.

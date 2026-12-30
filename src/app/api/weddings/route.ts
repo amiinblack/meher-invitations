@@ -15,6 +15,18 @@ export const dynamic = "force-dynamic";
  * (deleting a wedding cascades), and any delete failure is logged, never
  * silent. The response is de-duplicated either way.
  */
+
+/** A wedding row holding guests or payout requests must NEVER be deleted
+ *  by seeding/dedupe — deleting cascades and would erase invitations. */
+async function holdsGuestsOrPayouts(supabase: ReturnType<typeof serviceClient>, weddingId: string): Promise<boolean> {
+  const [{ count: guests, error: gErr }, { count: payouts, error: pErr }] = await Promise.all([
+    supabase.from("guests").select("id", { count: "exact", head: true }).eq("wedding_id", weddingId),
+    supabase.from("payout_requests").select("id", { count: "exact", head: true }).eq("wedding_id", weddingId),
+  ]);
+  if (gErr || pErr) { console.error("holdsGuestsOrPayouts check failed", gErr?.message, pErr?.message); return true; }
+  return (guests ?? 0) > 0 || (payouts ?? 0) > 0;
+}
+
 async function ensurePermanentWeddings(supabase: ReturnType<typeof serviceClient>) {
   for (const w of PERMANENT_WEDDINGS) {
     try {
@@ -40,7 +52,7 @@ async function ensurePermanentWeddings(supabase: ReturnType<typeof serviceClient
           .from("weddings").select("id,groom_name,bride_name,created_at")
           .order("created_at", { ascending: true });
         const raced = (after || []).filter((x: any) => coupleKey(x) === coupleKey(w));
-        if (raced.length > 1 && raced[0].id !== inserted.id) {
+        if (raced.length > 1 && raced[0].id !== inserted.id && !(await holdsGuestsOrPayouts(supabase, inserted.id))) {
           const { error: delError } = await supabase.from("weddings").delete().eq("id", inserted.id);
           if (delError) console.error("ensurePermanentWeddings duplicate delete failed", delError.message);
         }
@@ -60,13 +72,11 @@ async function ensurePermanentWeddings(supabase: ReturnType<typeof serviceClient
         const { error: updError } = await supabase.from("weddings").update(patch).eq("id", keep.id);
         if (updError) console.error("ensurePermanentWeddings repair failed", updError.message);
       }
-      // Extra duplicate rows: delete only when they hold no guests.
+      // Extra duplicate rows: delete only when they hold no guests AND no
+      // payout requests. Otherwise keep the row; response de-duplicates it.
       for (const dup of same.slice(1)) {
-        const { count, error: countError } = await supabase
-          .from("guests").select("id", { count: "exact", head: true }).eq("wedding_id", dup.id);
-        if (countError) { console.error("ensurePermanentWeddings guest count failed", countError.message); continue; }
-        if ((count ?? 0) > 0) {
-          console.error(`Duplicate wedding ${dup.id} kept: it holds ${count} guest(s); response de-duplicates it.`);
+        if (await holdsGuestsOrPayouts(supabase, dup.id)) {
+          console.error(`Duplicate wedding ${dup.id} kept: it holds guests or payout requests; response de-duplicates it.`);
           continue;
         }
         const { error: delError } = await supabase.from("weddings").delete().eq("id", dup.id);
@@ -90,8 +100,16 @@ async function GETHandler() {
       )
       .order("starts_at", { ascending: true });
     if (error) return NextResponse.json({ error: "Could not load weddings. Please refresh." }, { status: 500 });
+    // Invitation counts per wedding row, so de-duplication can prefer the
+    // duplicate row that actually holds invitations (§7: never show 0
+    // while invitations exist on another row of the same couple).
+    const counts = new Map<string, number>();
+    const { data: guestRows, error: guestError } = await supabase.from("guests").select("wedding_id");
+    if (guestError) console.error("GET /api/weddings guest count failed", guestError.message);
+    for (const g of guestRows || []) counts.set(g.wedding_id, (counts.get(g.wedding_id) || 0) + 1);
+    const withCounts = (data || []).map((w: any) => ({ ...w, invitation_count: counts.get(w.id) || 0 }));
     return NextResponse.json({
-      weddings: dedupeWeddings(data || []).map((w: any) => ({ ...w, payment_open: paymentIsOpen(w) })),
+      weddings: dedupeWeddings(withCounts).map((w: any) => ({ ...w, payment_open: paymentIsOpen(w) })),
     });
   } catch (e) {
     console.error("GET /api/weddings failed", e);

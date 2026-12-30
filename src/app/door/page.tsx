@@ -28,6 +28,8 @@ export default function DoorPage() {
   const [selected, setSelected] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const [busyKind, setBusyKind] = useState<"" | "check" | "checkin">("");
+  const [signingIn, setSigningIn] = useState(false);
   const [result, setResult] = useState<DoorResult | null>(null);
   const codeRef = useRef<HTMLInputElement>(null);
 
@@ -64,17 +66,21 @@ export default function DoorPage() {
   }, [session]);
 
   async function signIn() {
+    if (signingIn) return;
+    setSigningIn(true);
     const supabase = browserClient();
-    if (!supabase) { setAuthError("Sign-in is not available right now. Please refresh and try again."); return; }
+    if (!supabase) { setAuthError("Sign-in is not available right now. Please refresh and try again."); setSigningIn(false); return; }
     // Same redirect as Admin (the one approved in Supabase). After sign-in you
     // land in Admin; tap Door above to come back here, still signed in.
     try {
-      await supabase.auth.signInWithOAuth({
+      const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: { redirectTo: `${window.location.origin}/admin` },
       });
+      if (error) { setAuthError("Could not open Google sign-in. Please try again."); setSigningIn(false); }
     } catch {
       setAuthError("Could not open Google sign-in. Please try again.");
+      setSigningIn(false);
     }
   }
 
@@ -116,20 +122,20 @@ export default function DoorPage() {
 
   async function check() {
     if (!selected || !code.trim() || busy) return;
-    setBusy(true);
+    setBusy(true); setBusyKind("check");
     try {
       const { status, d } = await callDoor(false);
       setResult(toResult(status, d));
     } catch {
       setResult({ kind: "error", message: "Network error — check your connection and try again." });
     } finally {
-      setBusy(false);
+      setBusy(false); setBusyKind("");
     }
   }
 
   async function checkIn() {
     if (!selected || !code.trim() || busy) return;
-    setBusy(true);
+    setBusy(true); setBusyKind("checkin");
     try {
       // Look first, so "already checked in" is told apart from checking in now.
       const first = await callDoor(false);
@@ -146,7 +152,7 @@ export default function DoorPage() {
     } catch {
       setResult({ kind: "error", message: "Network error — check your connection and try again." });
     } finally {
-      setBusy(false);
+      setBusy(false); setBusyKind("");
     }
   }
 
@@ -166,7 +172,19 @@ export default function DoorPage() {
         <p className="muted">Welcome every guest in by name.</p>
       </section>
 
-      {!authLoaded && <p className="center muted">Loading…</p>}
+      {!authLoaded && (
+        <section className="card door-panel" aria-label="Loading door" aria-busy="true">
+          <div className="skeleton skeleton-line" style={{ width: "30%" }} />
+          <div className="skeleton" style={{ height: 48, borderRadius: 12, margin: "10px 0 18px" }} />
+          <div className="skeleton skeleton-line" style={{ width: "40%" }} />
+          <div className="skeleton" style={{ height: 48, borderRadius: 12, margin: "10px 0 18px" }} />
+          <div className="door-actions" aria-hidden="true">
+            <div className="skeleton" style={{ flex: 1, height: 52, borderRadius: 999 }} />
+            <div className="skeleton" style={{ flex: 1.4, height: 52, borderRadius: 999 }} />
+          </div>
+          <p className="center muted">Loading door…</p>
+        </section>
+      )}
 
       {authLoaded && !session && (
         <section className="card center">
@@ -176,7 +194,7 @@ export default function DoorPage() {
             After sign-in you land in Admin — tap <b>Door</b> above to come back here.
           </p>
           {authError && <p className="error" role="alert">{authError}</p>}
-          <p><button className="btn" onClick={signIn}>Sign in with Google</button></p>
+          <p><button className="btn" onClick={signIn} disabled={signingIn}>{signingIn ? "Opening Google…" : "Sign in with Google"}</button></p>
         </section>
       )}
 
@@ -189,7 +207,11 @@ export default function DoorPage() {
 
           <section className="card door-panel">
             <label htmlFor="door-wedding">Wedding</label>
-            {weddings.length > 0 ? (
+            {weddings.length === 0 && !weddingsError ? (
+              <div aria-label="Loading weddings" aria-busy="true">
+                <div className="skeleton" style={{ height: 48, borderRadius: 12, margin: "6px 0 14px" }} />
+              </div>
+            ) : weddings.length > 0 ? (
               <select
                 id="door-wedding"
                 value={selected}
@@ -224,10 +246,10 @@ export default function DoorPage() {
               />
               <div className="door-actions">
                 <button className="btn btn-ghost" type="submit" disabled={busy || !selected || !code.trim()}>
-                  {busy ? "Checking…" : "Check"}
+                  {busyKind === "check" ? "Checking…" : "Check"}
                 </button>
                 <button className="btn" type="button" onClick={checkIn} disabled={busy || !selected || !code.trim()}>
-                  <Icon name="door" size={19} /> Check in
+                  {busyKind === "checkin" ? "Checking in…" : <><Icon name="door" size={19} /> Check in</>}
                 </button>
               </div>
             </form>

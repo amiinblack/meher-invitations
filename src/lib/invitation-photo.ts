@@ -54,10 +54,21 @@ export async function buildInvitationPhotoBlob(opts: InvitationPhotoOpts): Promi
   if (!ctx) throw new Error("Could not make the invitation photo on this phone. Please try again.");
   ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, W, canvas.height);
 
-  const loadImg = (src: string) => new Promise<HTMLImageElement>((res, rej) => {
+  const loadOnce = (src: string) => new Promise<HTMLImageElement>((res, rej) => {
     const img = new Image(); img.crossOrigin = "anonymous";
     img.onload = () => res(img); img.onerror = rej; img.src = src;
   });
+  // Direct load first; if cross-origin/CORS blocks it, retry same-origin
+  // through the allowlisted image proxy (own Supabase storage only) so the
+  // couple inset is never silently dropped from the WhatsApp photo.
+  const loadImg = async (src: string): Promise<HTMLImageElement> => {
+    try { return await loadOnce(src); } catch {
+      if (/^https:\/\//i.test(src)) {
+        return loadOnce(`/api/image-proxy?url=${encodeURIComponent(src)}`);
+      }
+      throw new Error("image load failed");
+    }
+  };
   const drawCover = (img: HTMLImageElement, x: number, y: number, w: number, h: number) => {
     const scale = Math.max(w / img.width, h / img.height);
     const dw = img.width * scale, dh = img.height * scale;

@@ -17,30 +17,45 @@ async function POSTHandler(req: NextRequest, { params }: { params: { token: stri
   if (!guest) return NextResponse.json({ error: "Invitation not found" }, { status: 404 });
 
   const { data: wedding } = await supabase.from("weddings").select("*").eq("id", guest.wedding_id).single();
+  const LOCKED_LINE = "Your name and number are saved. Contact the organizer if something is wrong.";
   const locked =
     guest.details_locked ||
     !!guest.checked_in_at ||
     (wedding?.edit_lock_at && new Date(wedding.edit_lock_at).getTime() <= Date.now());
-  if (locked) return NextResponse.json({ error: "Your details are saved and locked." }, { status: 403 });
-  if (guest.claimed && guest.name && guest.phone) {
-    return NextResponse.json({ error: "Your details are saved and locked." }, { status: 403 });
-  }
+  // Once saved, name + phone are locked: direct API calls are rejected too.
+  // (Admin "Unlock" clears details_locked — that is the correction path,
+  // and the next save locks again.)
+  if (locked) return NextResponse.json({ error: LOCKED_LINE }, { status: 403 });
 
   const name = String(b.name || "").trim().slice(0, 120);
   const phone = normalizeSomaliPhone(String(b.phone || ""));
   if (!name) return NextResponse.json({ error: "Enter your name" }, { status: 400 });
   if (!phone) return NextResponse.json({ error: "Enter a valid Somali phone number" }, { status: 400 });
 
+  // Admin pre-filled name/phone at creation: the guest may confirm the
+  // same details, but a different person cannot overwrite them.
+  if (!guest.claimed && guest.name && name.toLowerCase() !== String(guest.name).trim().toLowerCase()) {
+    return NextResponse.json({ error: LOCKED_LINE }, { status: 403 });
+  }
+  if (!guest.claimed && guest.phone && phone !== normalizeSomaliPhone(String(guest.phone))) {
+    return NextResponse.json({ error: LOCKED_LINE }, { status: 403 });
+  }
+
+  // Conditional update: only while still unlocked, so two simultaneous
+  // claims cannot both win — the second gets the locked line.
   const { data, error } = await supabase
     .from("guests")
     .update({
-      name, phone, claimed: true, details_locked: true,
+      name: !guest.claimed && guest.name ? guest.name : name,
+      phone: !guest.claimed && guest.phone ? normalizeSomaliPhone(String(guest.phone)) : phone,
+      claimed: true, details_locked: true,
       photo_url: b.photo_url || guest.photo_url || null,
       party_size: Math.min(20, Math.max(1, Math.round(Number(b.party_size ?? guest.party_size ?? 1)))),
       updated_at: new Date().toISOString(),
     })
-    .eq("id", guest.id).select().single();
+    .eq("id", guest.id).eq("details_locked", false).select().maybeSingle();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (!data) return NextResponse.json({ error: LOCKED_LINE }, { status: 403 });
   await audit(guest.wedding_id, "guest", "invitation_claimed", name);
   return NextResponse.json({ guest: { id: data.id, name: data.name, claimed: true } });
 }

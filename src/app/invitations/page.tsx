@@ -1,5 +1,5 @@
 "use client";
-import { InvitationFinder, WeddingCards, useWeddings } from "@/components/WeddingInvitations";
+import { InvitationFinder, WeddingCards, WeddingCardsSkeleton, useWeddings } from "@/components/WeddingInvitations";
 
 /** Invitation page: only the invitations. Nothing else. */
 export default function InvitationsPage() {
@@ -18,7 +18,7 @@ export default function InvitationsPage() {
           {error && <p className="error center" style={{ marginTop: 28 }}>{error}</p>}
 
           {!loaded ? (
-            <p className="center muted" style={{ marginTop: 28 }}>Loading invitations…</p>
+            <div style={{ marginTop: 28 }}><WeddingCardsSkeleton /></div>
           ) : allWeddings.length === 0 ? (
             <p className="center muted" style={{ marginTop: 28 }}>No weddings yet. Please check back soon.</p>
           ) : (
