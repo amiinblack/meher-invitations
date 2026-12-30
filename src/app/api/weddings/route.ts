@@ -5,9 +5,35 @@ import { organizerTotals, paymentIsOpen } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
+const PERMANENT_WEDDINGS = [
+  { groom_name: "Sultan", bride_name: "Nafisa", starts_at: "2026-08-14T16:00:00+03:00", venue: "Safaari Grand Wedding Hall", location_text: "Maka Al-Mukarama Road, Mogadishu", design_style: "maroon", design_photo_url: "/designs/design-1-nafisa-sultan.webp", route_explanation: "Safaari Grand Wedding Hall is on Maka Al-Mukarama Road in central Mogadishu. Arrive a little early, keep your invitation link open, and show scan 1 at the entrance to be welcomed in by name." },
+  { groom_name: "Ahmed", bride_name: "Hodan", starts_at: "2026-08-22T16:00:00+03:00", venue: "Jazeera Palace Hotel", location_text: "Airport Road, Mogadishu", design_style: "ivory-gold", design_photo_url: "/designs/design-2-hodan-ahmed.webp", route_explanation: "Jazeera Palace Hotel is on Airport Road, Mogadishu, near Aden Adde International Airport. Arrive a little early, keep your invitation link open, and show scan 1 at the entrance to be welcomed in by name." },
+  { groom_name: "Yusuf", bride_name: "Fadumo", starts_at: "2026-09-04T16:00:00+03:00", venue: "Decale Hotel", location_text: "Airport Road, Mogadishu", design_style: "blush-rose", design_photo_url: "/designs/design-3-fadumo-yusuf.webp", route_explanation: "Decale Hotel is on Airport Road in Mogadishu. Arrive a little early, keep your invitation link open, and show scan 1 at the entrance to be welcomed in by name." },
+  { groom_name: "Khalid", bride_name: "Amina", starts_at: "2026-09-12T16:00:00+03:00", venue: "SYL Hotel", location_text: "Airport Road, Mogadishu", design_style: "midnight", design_photo_url: "/designs/design-4-amina-khalid.webp", route_explanation: "SYL Hotel is on Airport Road in Mogadishu. Arrive a little early, keep your invitation link open, and show scan 1 at the entrance to be welcomed in by name." },
+];
+
+/** The 4 house weddings are always there AND fully manageable in Admin:
+ *  seed any missing one into the DB (idempotent, matched by couple names). */
+async function ensurePermanentWeddings(supabase: ReturnType<typeof serviceClient>) {
+  try {
+    const { data: existing } = await supabase.from("weddings").select("groom_name,bride_name");
+    const names = new Set((existing || []).map((w: any) => `${w.groom_name.trim().toLowerCase()}&${w.bride_name.trim().toLowerCase()}`));
+    const missing = PERMANENT_WEDDINGS.filter(
+      (w) => !names.has(`${w.groom_name.toLowerCase()}&${w.bride_name.toLowerCase()}`)
+    );
+    if (missing.length) {
+      await supabase.from("weddings").insert(missing.map((w) => ({
+        ...w, amount_per_person_cents: 2000, number_of_people: 100, guest_limit: 100,
+        money_hidden: true, payment_open_manual: false,
+      })));
+    }
+  } catch { /* homepage still renders from its built-in list */ }
+}
+
 /** Public: upcoming weddings. Money amounts are never exposed here. */
 export async function GET() {
   const supabase = serviceClient();
+  await ensurePermanentWeddings(supabase);
   const { data, error } = await supabase
     .from("weddings")
     .select(

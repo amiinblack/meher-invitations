@@ -34,6 +34,9 @@ export default function AdminPage() {
   const [viewed, setViewed] = useState<any>(null);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [formOpen, setFormOpen] = useState(false);
+  const [payMsg, setPayMsg] = useState("");
+  const [scheduleAt, setScheduleAt] = useState("");
+  const [editForm, setEditForm] = useState<any>(null);
 
   const authHeaders = useCallback(() => ({
     "Content-Type": "application/json",
@@ -68,8 +71,9 @@ export default function AdminPage() {
   const loadDetail = useCallback(async () => {
     if (!selected || !session) return;
     const r = await fetch(`/api/admin/weddings/${selected}`, { headers: authHeaders() });
-    const d = await r.json();
-    if (d.error) setMsg(d.error); else setDetail(d);
+    const d = await r.json().catch(() => ({}));
+    if (d.error) { setMsg(`Could not load this wedding: ${d.error}`); setDetail(null); }
+    else { setDetail(d); setEditForm(null); }
   }, [selected, session, authHeaders]);
 
   const loadOrders = useCallback(async () => {
@@ -81,6 +85,11 @@ export default function AdminPage() {
 
   useEffect(() => { if (session) { loadWeddings(); loadOrders(); } }, [session]); // eslint-disable-line
   useEffect(() => { loadDetail(); }, [loadDetail]);
+  useEffect(() => {
+    if (detail && window.location.hash) {
+      document.querySelector(window.location.hash)?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [detail?.wedding?.id]); // eslint-disable-line
 
   async function signIn() {
     const supabase = browserClient();
@@ -99,10 +108,24 @@ export default function AdminPage() {
   }
 
   async function api(url: string, method: string, body?: any) {
-    const r = await fetch(url, { method, headers: authHeaders(), body: body ? JSON.stringify(body) : undefined });
-    const d = await r.json().catch(() => ({}));
-    if (d.error) setMsg(d.error);
-    return d;
+    try {
+      const r = await fetch(url, { method, headers: authHeaders(), body: body ? JSON.stringify(body) : undefined });
+      const d = await r.json().catch(() => ({}));
+      if (d.error) setMsg(d.error);
+      return d;
+    } catch {
+      setMsg("Network error — check your connection and try again.");
+      return { error: "Network error" };
+    }
+  }
+
+  async function setMoney(body: any, successText: string) {
+    setPayMsg("Saving…");
+    const d = await api(`/api/weddings/${selected}`, "PATCH", body);
+    if (d.error) { setPayMsg(`Not saved: ${d.error}`); return; }
+    await loadDetail();
+    setPayMsg(successText);
+    setMsg(successText);
   }
 
   async function createWedding(e: any) {
@@ -155,6 +178,7 @@ export default function AdminPage() {
 
   async function downloadCsv(type: string) {
     const r = await fetch(`/api/admin/weddings/${selected}/export?type=${type}`, { headers: authHeaders() });
+    if (!r.ok) { const d = await r.json().catch(() => ({})); setMsg(d.error || "CSV download failed"); return; }
     const blob = await r.blob();
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob); a.download = `${type}.csv`; a.click();
@@ -171,24 +195,29 @@ export default function AdminPage() {
   }
 
   const w = detail?.wedding;
-  const guests = (detail?.guests || []).filter((g: any) => {
-    const q = search.toLowerCase();
-    const match = !q || g.name.toLowerCase().includes(q) || g.phone.includes(q) || g.code.toLowerCase().includes(q);
-    const status =
-      filter === "all" ? true :
-      filter === "claimed" ? g.claimed :
-      filter === "unclaimed" ? !g.claimed :
-      filter === "checked" ? !!g.checked_in_at : true;
-    return match && status;
-  });
   const payoutByGuest: Record<string, any> = {};
   (detail?.payouts || []).forEach((p: any) => { payoutByGuest[p.guest_id] = p; });
-
+  const guests = (detail?.guests || []).filter((g: any) => {
+    const q = search.toLowerCase();
+    const match = !q || (g.name || "").toLowerCase().includes(q) || (g.phone || "").includes(q) || (g.code || "").toLowerCase().includes(q);
+    const filled = !!(g.claimed && (g.name || "").trim() && (g.phone || "").trim());
+    const pay = payoutByGuest[g.id];
+    const status =
+      filter === "all" ? true :
+      filter === "filled" ? filled :
+      filter === "notfilled" ? !filled :
+      filter === "checked" ? !!g.checked_in_at :
+      filter === "notchecked" ? !g.checked_in_at :
+      filter === "waiting" ? !!pay && pay.status !== "paid" :
+      filter === "paid" ? pay?.status === "paid" : true;
+    return match && status;
+  });
   const allGuests: any[] = detail?.guests || [];
   const paidCount = (detail?.payouts || []).filter((p: any) => p.status === "paid").length;
   const stats = {
     made: allGuests.length,
-    claimed: allGuests.filter((g) => g.claimed).length,
+    claimed: allGuests.filter((g) => g.claimed && (g.name || "").trim() && (g.phone || "").trim()).length,
+    notFilled: allGuests.filter((g) => !(g.claimed && (g.name || "").trim() && (g.phone || "").trim())).length,
     checkedIn: allGuests.filter((g) => g.checked_in_at).length,
     paid: paidCount,
     limit: w?.guest_limit || 0,
@@ -213,7 +242,13 @@ export default function AdminPage() {
     setMsg(`Invitation link copied${g.name ? " for " + g.name : ""}.`);
   }
   async function guestAction(g: any, action: string) {
-    await api(`/api/admin/guests/${g.id}`, "POST", { action });
+    const d = await api(`/api/admin/guests/${g.id}`, "POST", { action });
+    if (!d.error) setMsg(`${action.replace("_", " ")} done${g.name ? " for " + g.name : ""}.`);
+    loadDetail();
+  }
+  async function bulkGuestAction(action: string) {
+    for (const g of allGuests) await api(`/api/admin/guests/${g.id}`, "POST", { action });
+    setMsg(action === "lock" ? "All guest details locked." : "All guest details unlocked.");
     loadDetail();
   }
   async function deleteGuest(g: any) {
@@ -256,7 +291,7 @@ export default function AdminPage() {
       <section className="page-head"><p className="eyebrow">Admin</p><h1>Your <em>weddings</em></h1>
       <p className="muted">{session.user?.email} · each wedding managed separately</p>
       <p><button className="btn secondary" onClick={signOut}>Sign out</button></p></section>
-      {msg && <p className="center">{msg}</p>}
+      {msg && <p className="admin-msg" role="status">{msg}</p>}
 
 
       <section aria-label="All weddings">
@@ -365,7 +400,8 @@ export default function AdminPage() {
         <>
           <section className="stats-row" aria-label="Wedding numbers">
             <div className="stat"><b>{stats.made}</b><span>Invitations made</span></div>
-            <div className="stat"><b>{stats.claimed}</b><span>Claimed</span></div>
+            <div className="stat"><b>{stats.claimed}</b><span>Filled details</span></div>
+            <div className="stat"><b>{stats.notFilled}</b><span>Not filled yet</span></div>
             <div className="stat"><b>{stats.checkedIn}</b><span>Checked in</span></div>
             <div className="stat"><b>{stats.paid}</b><span>Paid</span></div>
             <div className="stat"><b>{stats.limit || "—"}</b><span>Guest limit</span></div>
@@ -415,14 +451,38 @@ export default function AdminPage() {
           <section className="card">
             <h3>{w.groom_name} &amp; {w.bride_name}</h3>
             <p className="muted">{new Date(w.starts_at).toLocaleString("en-GB")} · {w.venue}</p>
-            <p>
-              Money: <b>{w.payment_open ? "OPEN" : "Secure / hidden"}</b>{" "}
-              {w.payment_open ? (
-                <button className="btn btn-ghost btn-small" onClick={async () => { await api(`/api/weddings/${selected}`, "PATCH", { hide_now: true }); loadDetail(); }}>Hide now</button>
-              ) : (
-                <button className="btn btn-small" onClick={async () => { await api(`/api/weddings/${selected}`, "PATCH", { unlock_now: true }); loadDetail(); }}>Unlock Get paid</button>
-              )}
-            </p>
+            <div className="pay-control" aria-label="Get paid control">
+              <h4>Get paid page — {w.payment_open ? "OPEN" : "CLOSED"}</h4>
+              <p className="muted">
+                {w.payment_open
+                  ? "Guests can open Get paid now and submit their phone, holder name and wallet."
+                  : w.payment_unlock_at
+                    ? `Closed now. It opens by itself on ${fmtDT(w.payment_unlock_at)}. Guests see payment secure until then.`
+                    : "Closed. Guests see payment secure and cannot submit until you open it."}
+              </p>
+              <p>
+                {w.payment_open ? (
+                  <button className="btn" onClick={() => setMoney({ hide_now: true }, "Get paid page is now CLOSED for this wedding.")}>Close Get paid now</button>
+                ) : (
+                  <button className="btn" onClick={() => setMoney({ unlock_now: true }, "Get paid page is now OPEN for this wedding.")}>Open Get paid now</button>
+                )}
+              </p>
+              <div className="grid2">
+                <div><label>Or schedule opening</label>
+                  <input type="datetime-local" value={scheduleAt} onChange={(e) => setScheduleAt(e.target.value)} /></div>
+                <div style={{alignSelf:"end"}}>
+                  <button className="btn btn-ghost btn-small" disabled={!scheduleAt}
+                    onClick={() => setMoney({ schedule_unlock_at: new Date(scheduleAt).toISOString() }, `Get paid will open by itself on ${fmtDT(new Date(scheduleAt).toISOString())}.`)}>
+                    Schedule opening</button>{" "}
+                  {w.payment_unlock_at && !w.payment_open && (
+                    <button className="btn btn-ghost btn-small"
+                      onClick={() => setMoney({ cancel_schedule: true }, "Scheduled opening cancelled. Get paid stays closed.")}>
+                      Cancel schedule</button>
+                  )}
+                </div>
+              </div>
+              {payMsg && <p className="admin-msg" role="status">{payMsg}</p>}
+            </div>
             <div className="grid2">
               <div><label>Design photo (you bring it)</label>
                 <input type="file" accept="image/jpeg,image/png,image/webp"
@@ -447,6 +507,58 @@ export default function AdminPage() {
               <button className="btn btn-ghost btn-small" onClick={() => downloadCsv("guests")}>Guests CSV</button>{" "}
               <button className="btn btn-ghost btn-small" onClick={() => downloadCsv("payouts")}>Payments CSV</button>
             </p>
+            <details>
+              <summary><b>Edit wedding details</b></summary>
+              {(() => { const f = editForm || {
+                groom_name: w.groom_name, bride_name: w.bride_name,
+                starts_at: String(w.starts_at).slice(0, 16), venue: w.venue || "",
+                location_text: w.location_text || "", route_explanation: w.route_explanation || "",
+                message: w.message || "", amount: String((w.amount_per_person_cents || 0) / 100),
+                people: String(w.number_of_people || 0), guest_limit: String(w.guest_limit || ""),
+                edit_lock_at: w.edit_lock_at ? String(w.edit_lock_at).slice(0, 16) : "",
+              }; const setF = (k: string) => (e: any) => setEditForm({ ...f, [k]: e.target.value });
+              return (
+              <form onSubmit={async (e) => { e.preventDefault();
+                const d = await api(`/api/weddings/${selected}`, "PATCH", {
+                  groom_name: f.groom_name, bride_name: f.bride_name,
+                  starts_at: f.starts_at ? new Date(f.starts_at).toISOString() : w.starts_at,
+                  venue: f.venue, location_text: f.location_text,
+                  route_explanation: f.route_explanation, message: f.message,
+                  amount_per_person_cents: Math.round((Number(f.amount) || 0) * 100),
+                  number_of_people: Number(f.people) || 0,
+                  guest_limit: Number(f.guest_limit) || 0,
+                  edit_lock_at: f.edit_lock_at ? new Date(f.edit_lock_at).toISOString() : null,
+                });
+                if (!d.error) { setMsg("Wedding details saved."); loadDetail(); loadWeddings(); } }}>
+                <div className="grid2">
+                  <div><label>Groom</label><input value={f.groom_name} onChange={setF("groom_name")} /></div>
+                  <div><label>Bride</label><input value={f.bride_name} onChange={setF("bride_name")} /></div>
+                </div>
+                <label>Date &amp; time</label><input type="datetime-local" value={f.starts_at} onChange={setF("starts_at")} />
+                <label>Venue</label><input value={f.venue} onChange={setF("venue")} />
+                <label>Location text</label><input value={f.location_text} onChange={setF("location_text")} />
+                <label>Route explanation (what guests read)</label>
+                <input value={f.route_explanation} onChange={setF("route_explanation")} />
+                <label>Message</label><input value={f.message} onChange={setF("message")} />
+                <div className="grid2">
+                  <div><label>Amount per person ($)</label><input type="number" step="0.01" value={f.amount} onChange={setF("amount")} /></div>
+                  <div><label>Number of people</label><input type="number" value={f.people} onChange={setF("people")} /></div>
+                </div>
+                <div className="grid2">
+                  <div><label>Guest limit (0 = no limit)</label><input type="number" value={f.guest_limit} onChange={setF("guest_limit")} /></div>
+                  <div><label>Edit-lock time (guests cannot change after)</label>
+                    <input type="datetime-local" value={f.edit_lock_at} onChange={setF("edit_lock_at")} /></div>
+                </div>
+                <p className="center"><button className="btn btn-small">Save wedding details</button></p>
+              </form> ); })()}
+            </details>
+            <p><button className="btn btn-ghost btn-small" onClick={async () => {
+              if (!window.confirm(`Delete the wedding ${w.bride_name} & ${w.groom_name} and all its guests? This cannot be undone.`)) return;
+              const r = await fetch(`/api/weddings/${selected}`, { method: "DELETE", headers: authHeaders() });
+              const d = await r.json().catch(() => ({}));
+              if (d.error) setMsg(d.error);
+              else { setMsg("Wedding deleted."); setDetail(null); setSelected(""); setViewed(null); loadWeddings(); }
+            }}>Delete this wedding</button></p>
           </section>
 
           <section className="card" id="door">
@@ -461,29 +573,42 @@ export default function AdminPage() {
           </section>
 
           <section className="card">
-            <h3>Guest list ({allGuests.length})</h3>
+            <h3>Guest list ({allGuests.length}) — {stats.claimed} filled · {stats.notFilled} not filled yet</h3>
             <div className="grid2">
               <input placeholder="Search name, phone, code" value={search} onChange={(e) => setSearch(e.target.value)} />
               <select value={filter} onChange={(e) => setFilter(e.target.value)}>
-                <option value="all">All</option><option value="claimed">Claimed</option>
-                <option value="unclaimed">Blank</option><option value="checked">Checked in</option>
+                <option value="all">All guests</option>
+                <option value="filled">Filled details</option>
+                <option value="notfilled">Not filled yet</option>
+                <option value="checked">Checked in</option>
+                <option value="notchecked">Not checked in</option>
+                <option value="waiting">Waiting to be paid</option>
+                <option value="paid">Paid</option>
               </select>
             </div>
+            {allGuests.length > 0 && (
+              <p>
+                <button className="btn btn-ghost btn-small" onClick={() => bulkGuestAction("lock")}>Lock all details</button>{" "}
+                <button className="btn btn-ghost btn-small" onClick={() => bulkGuestAction("unlock")}>Unlock all details</button>
+              </p>
+            )}
             {allGuests.length === 0 && (
               <p className="muted center">No invitations yet for this wedding. Add your first invitations above, then send each guest their link on WhatsApp.</p>
             )}
             {guests.map((g: any) => {
               const p = payoutByGuest[g.id];
+              const filled = !!(g.claimed && (g.name || "").trim() && (g.phone || "").trim());
               const status = [
-                g.checked_in_at ? "Checked in" : g.claimed ? "Claimed" : "Blank",
-                p ? (p.status === "paid" ? `Paid $${(p.amount_cents / 100).toLocaleString()}` : `Waiting $${(p.amount_cents / 100).toLocaleString()}`) : null,
-                g.details_locked ? "Details locked" : null,
-              ].filter(Boolean).join(" · ");
+                filled ? "Filled details" : "Not filled yet",
+                g.checked_in_at ? "Checked in" : "Not checked in",
+                p ? (p.status === "paid" ? `Paid $${(p.amount_cents / 100).toLocaleString()}` : `Waiting $${(p.amount_cents / 100).toLocaleString()}`) : "No payment request",
+              ].join(" · ");
               return (
                 <div key={g.id} className="guest-row">
                   <div>
                     {g.photo_url && <img className="thumb" src={g.photo_url} alt="" />}{" "}
-                    <b>{g.name || "Blank"}</b>
+                    <b>{g.name || "No name yet"}</b>{" "}
+                    <span className={filled ? "badge badge-filled" : "badge badge-notfilled"}>{filled ? "Filled" : "Not filled"}</span>
                     {g.phone ? <span className="muted"> · {g.phone}</span> : null}
                     <br /><span className="muted">Code {g.code} · {status}</span>
                     <br /><span className="muted break-link">{inviteLink(g)}</span>
@@ -497,7 +622,20 @@ export default function AdminPage() {
                     )}
                     {p && p.status !== "paid" && (
                       <button className="btn btn-small"
-                        onClick={async () => { await api(`/api/admin/payouts/${p.id}`, "POST", { paid: true }); loadDetail(); }}>Mark Paid</button>
+                        onClick={async () => { const d = await api(`/api/admin/payouts/${p.id}`, "POST", { paid: true }); if (!d.error) setMsg(`Marked Paid${g.name ? " for " + g.name : ""}.`); loadDetail(); }}>Mark Paid</button>
+                    )}
+                    {p && p.status === "paid" && (
+                      <button className="btn btn-ghost btn-small"
+                        onClick={async () => { const d = await api(`/api/admin/payouts/${p.id}`, "POST", { paid: false }); if (!d.error) setMsg("Moved back to waiting."); loadDetail(); }}>Undo Paid</button>
+                    )}
+                    {p && (
+                      <button className="btn btn-ghost btn-small"
+                        onClick={async () => {
+                          if (!window.confirm("Reset this payment request? The guest can submit again.")) return;
+                          const r = await fetch(`/api/admin/payouts/${p.id}`, { method: "DELETE", headers: authHeaders() });
+                          const d = await r.json().catch(() => ({}));
+                          if (d.error) setMsg(d.error); else { setMsg("Payment request reset — guest can submit again."); loadDetail(); }
+                        }}>Reset payment</button>
                     )}
                     {g.details_locked ? (
                       <button className="btn btn-ghost btn-small" onClick={() => guestAction(g, "unlock")}>Unlock</button>
@@ -534,6 +672,15 @@ export default function AdminPage() {
               ${(o.amount_per_person_cents / 100).toLocaleString()} × {o.number_of_people} people ·
               exact total ${(o.totals.totalCents / 100).toLocaleString()} · {o.contact_name} {o.contact_phone}
             </span><br />
+            <button className="btn btn-ghost btn-small" onClick={async () => {
+              await api(`/api/admin/orders/${o.id}/apply`, "PATCH", { status: "contacted" }); loadOrders();
+            }}>Mark contacted</button>{" "}
+            <button className="btn btn-ghost btn-small" onClick={async () => {
+              if (!window.confirm("Delete this order?")) return;
+              const r = await fetch(`/api/admin/orders/${o.id}/apply`, { method: "DELETE", headers: authHeaders() });
+              const d = await r.json().catch(() => ({}));
+              if (d.error) setMsg(d.error); else { setMsg("Order deleted."); loadOrders(); }
+            }}>Delete order</button>{" "}
             {!o.applied_wedding_id && (
               <button className="btn btn-small" onClick={async () => {
                 const d = await api(`/api/admin/orders/${o.id}/apply`, "POST", {});

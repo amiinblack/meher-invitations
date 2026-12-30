@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 /** Guest view of their own invitation (by secret token). Amount only when open. */
 export async function GET(_req: NextRequest, { params }: { params: { token: string } }) {
   const supabase = serviceClient();
-  const { data: guest } = await supabase.from("guests").select("*").eq("token", params.token).maybeSingle();
+  const { data: guest } = await supabase.from("guests").select("*").or(`token.eq.${params.token.replace(/[^A-Za-z0-9_-]/g, "")},code.eq.${params.token.replace(/[^A-Za-z0-9_-]/g, "").toUpperCase()}`).maybeSingle();
   if (!guest) return NextResponse.json({ error: "Invitation not found" }, { status: 404 });
 
   const { data: wedding } = await supabase.from("weddings").select("*").eq("id", guest.wedding_id).single();

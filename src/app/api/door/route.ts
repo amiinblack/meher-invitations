@@ -13,12 +13,13 @@ export async function POST(req: NextRequest) {
   const admin = await requireAdmin(req);
   if (isError(admin)) return admin;
   const b = await req.json().catch(() => ({}));
-  const code = String(b.code || "").trim();
+  const rawCode = String(b.code || "").trim();
+  const code = (rawCode.match(/\/invite\/([^/?#\s]+)/)?.[1] || rawCode).replace(/[^A-Za-z0-9_-]/g, "");
   if (!b.wedding_id || !code) return NextResponse.json({ error: "Select wedding and scan the code" }, { status: 400 });
 
   const supabase = serviceClient();
   const { data: guest } = await supabase
-    .from("guests").select("*").or(`code.eq.${code},token.eq.${code}`).maybeSingle();
+    .from("guests").select("*").or(`code.eq.${code.toUpperCase()},token.eq.${code}`).maybeSingle();
   if (!guest) return NextResponse.json({ error: "Invitation not found" }, { status: 404 });
 
   if (guest.wedding_id !== b.wedding_id) {

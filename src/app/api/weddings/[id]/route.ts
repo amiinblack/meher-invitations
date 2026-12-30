@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { serviceClient } from "@/lib/supabase";
 import { requireAdmin, isError, audit } from "@/lib/auth";
+import { paymentIsOpen } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -29,12 +30,19 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     patch.payment_open_manual = false;
     patch.payment_unlock_at = null;
   }
+  if (b.schedule_unlock_at) {
+    // Money stays hidden until the scheduled time, then opens by itself.
+    patch.payment_unlock_at = b.schedule_unlock_at;
+    patch.payment_open_manual = false;
+    patch.money_hidden = true;
+  }
+  if (b.cancel_schedule === true) patch.payment_unlock_at = null;
 
   const supabase = serviceClient();
   const { data, error } = await supabase.from("weddings").update(patch).eq("id", params.id).select().single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   await audit(params.id, admin.email, "wedding_updated", Object.keys(patch).join(","));
-  return NextResponse.json({ wedding: data });
+  return NextResponse.json({ wedding: { ...data, payment_open: paymentIsOpen(data) } });
 }
 
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {

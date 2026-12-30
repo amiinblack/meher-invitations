@@ -19,11 +19,25 @@ export default function InvitePage({ params }: { params: { token: string } }) {
 
   const load = useCallback(async () => {
     const r = await fetch(`/api/invite/${token}`);
-    const d = await r.json();
-    if (d.error) setError(d.error); else setData(d);
+    const d = await r.json().catch(() => ({}));
+    if (d.error) setError(d.error);
+    else {
+      setData(d);
+      // Prefill what Admin already wrote, so the guest only confirms.
+      setName((prev) => prev || d.guest?.name || "");
+      setPhone((prev) => prev || d.guest?.phone || "");
+      setPay((prev: any) => ({ ...prev, phone: prev.phone || d.guest?.phone || "" }));
+    }
   }, [token]);
 
   useEffect(() => { load(); }, [load]);
+  // Keep Get paid open/closed + Paid status fresh without manual refresh.
+  useEffect(() => {
+    const t = setInterval(load, 20000);
+    const onFocus = () => load();
+    window.addEventListener("focus", onFocus);
+    return () => { clearInterval(t); window.removeEventListener("focus", onFocus); };
+  }, [load]);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
@@ -132,6 +146,7 @@ export default function InvitePage({ params }: { params: { token: string } }) {
         <p className="eyebrow">Meher &amp; Wedding Invitation</p>
         <h1>{wedding.groom_name} <em>&amp;</em> {wedding.bride_name}</h1>
         <p className="muted">{wedding.message}</p>
+        {msg && <p className="admin-msg" role="status">{msg}</p>}
       </section>
 
       {/* Design photo + bottom strip */}
@@ -180,6 +195,13 @@ export default function InvitePage({ params }: { params: { token: string } }) {
         {guest.checked_in_at && <p className="success">Checked in. Welcome!</p>}
       </section>
 
+      {guest.claimed && (
+        <section className="card center">
+          <h3>Your details are saved</h3>
+          <p className="success">{guest.name} · {guest.phone}</p>
+          <p className="muted">Your name is on your invitation photo. Show scan 1 at the door.</p>
+        </section>
+      )}
       {!guest.claimed && (
         <form className="card" onSubmit={claim}>
           <h3>Your details</h3>
@@ -223,7 +245,6 @@ export default function InvitePage({ params }: { params: { token: string } }) {
         )}
       </section>
 
-      {msg && <p className="center">{msg}</p>}
-    </main>
+      </main>
   );
 }

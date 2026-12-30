@@ -41,10 +41,16 @@ export function paymentIsOpen(w: {
   payment_open_manual: boolean;
   payment_unlock_at: string | null;
 }): boolean {
-  if (w.payment_open_manual) return true;
-  if (w.money_hidden) return false;
+  // Open now (manual) wins. A scheduled unlock opens when its time arrives
+  // (money stays hidden until then). Close/hide clears both, so closed is closed.
+  if (w.payment_open_manual && !w.money_hidden) return true;
   if (w.payment_unlock_at && new Date(w.payment_unlock_at).getTime() <= Date.now()) return true;
   return false;
+}
+
+/** A guest has filled their details only when claimed with name + phone. */
+export function guestFilled(g: { claimed?: boolean; name?: string; phone?: string }): boolean {
+  return !!(g.claimed && (g.name || "").trim() && (g.phone || "").trim());
 }
 
 export function siteUrl(): string {

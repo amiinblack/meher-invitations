@@ -408,7 +408,7 @@ export default function Home() {
             <div>
               <h3>Have a link or code?</h3>
               <p>
-                Paste the personal invitation link we sent you and open your invitation — your
+                Paste the personal invitation link we sent you, or type the code on your invitation, and open it — your
                 door scan and your sooryo, safe in your hands.
               </p>
             </div>
@@ -416,7 +416,7 @@ export default function Home() {
               <input
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
-                placeholder="Paste your invitation link"
+                placeholder="Paste your link or type your code"
                 aria-label="Invitation link or code"
               />
               <button className="btn" type="submit">Find</button>
