@@ -1,12 +1,17 @@
 import type { MetadataRoute } from "next";
-import { siteOrigin } from "@/lib/brand";
+import { canonicalUrl } from "@/lib/brand";
+import { CONTENT_UPDATED, PUBLIC_PAGES } from "@/lib/public-content";
 
-/** Public URLs only (§9.9): homepage gate/marketing and /order. */
+/**
+ * Sitemap (§10.8): exactly the five public URLs on casuumad.com,
+ * with an honest content-change lastModified — never a fresh
+ * timestamp on every deploy, and never wedding/guest/admin URLs.
+ */
 export default function sitemap(): MetadataRoute.Sitemap {
-  const origin = siteOrigin();
-  const lastModified = new Date();
-  return [
-    { url: `${origin}/`, lastModified, changeFrequency: "weekly", priority: 1 },
-    { url: `${origin}/order`, lastModified, changeFrequency: "monthly", priority: 0.8 },
-  ];
+  return PUBLIC_PAGES.map((p) => ({
+    url: canonicalUrl(p.path),
+    lastModified: CONTENT_UPDATED,
+    changeFrequency: p.path === "/" ? ("weekly" as const) : ("monthly" as const),
+    priority: p.path === "/" ? 1 : p.path === "/order" ? 0.8 : 0.7,
+  }));
 }

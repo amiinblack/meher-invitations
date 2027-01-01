@@ -13,10 +13,14 @@ const PALETTES: Record<ArtVariant, { bg1: string; bg2: string; arch: string; arc
   emerald:  { bg1: "#0e7a44", bg2: "#07331d", arch: "#e6f4ec", archLine: "#c9a227", rose: "#e3b7c2", roseDeep: "#b96a7f", leaf: "#0b6b3a", glow: "#e8d9a8" },
 };
 
-function Rose({ x, y, s, p }: { x: number; y: number; s: number; p: (typeof PALETTES)[ArtVariant] }) {
+/** Rose/leaf/star/sparkle shapes are defined ONCE in <defs> and
+ *  instantiated with <use> — the arch artwork is inline SVG on the
+ *  homepage, and repeating every petal per rose made it ~18 KB of
+ *  HTML (§10.9 weight reduction; same artwork, far fewer bytes). */
+function RoseDef({ id, p }: { id: string; p: (typeof PALETTES)[ArtVariant] }) {
   const petals = [0, 60, 120, 180, 240, 300];
   return (
-    <g transform={`translate(${x} ${y}) scale(${s})`}>
+    <g id={id}>
       {petals.map((a) => (
         <ellipse key={a} cx="0" cy="-13" rx="10" ry="15" fill={p.rose} opacity="0.92" transform={`rotate(${a})`} />
       ))}
@@ -29,9 +33,9 @@ function Rose({ x, y, s, p }: { x: number; y: number; s: number; p: (typeof PALE
   );
 }
 
-function Leaf({ x, y, r, s, fill }: { x: number; y: number; r: number; s: number; fill: string }) {
+function LeafDef({ id, fill }: { id: string; fill: string }) {
   return (
-    <g transform={`translate(${x} ${y}) rotate(${r}) scale(${s})`}>
+    <g id={id}>
       <path d="M0 0C14-16 30-18 44-10C34 6 16 12 0 0Z" fill={fill} opacity="0.9" />
       <path d="M2-1C14-6 28-8 42-10" fill="none" stroke="rgba(255,255,255,.45)" strokeWidth="1.6" />
     </g>
@@ -56,19 +60,19 @@ export function ArchArtwork({ variant = "maroon", className }: { variant?: ArtVa
           <stop offset="0" stopColor={p.arch} />
           <stop offset="1" stopColor={p.arch} stopOpacity="0.82" />
         </linearGradient>
+        <RoseDef id={`${gid}-rose`} p={p} />
+        <LeafDef id={`${gid}-leaf`} fill={p.leaf} />
+        <pattern id={`${gid}-stars`} width="80" height="94" x="12" y="9" patternUnits="userSpaceOnUse">
+          <path d="M40 31l4.5 11.5L56 47l-11.5 4.5L40 63l-4.5-11.5L24 47l11.5-4.5z" fill="none" stroke={p.archLine} strokeOpacity="0.16" />
+        </pattern>
+        <path id={`${gid}-spark`} d="M0-8l2.2 5.8L8 0l-5.8 2.2L0 8l-2.2-5.8L-8 0l5.8-2.2z" opacity="0.9" />
       </defs>
 
       <rect width="400" height="510" fill={`url(#${gid}-bg)`} />
       <rect width="400" height="510" fill={`url(#${gid}-glow)`} />
 
       {/* subtle geometric star pattern */}
-      <g fill="none" stroke={p.archLine} strokeOpacity="0.16">
-        {[52, 132, 212, 292, 372].map((x) =>
-          [56, 150, 244, 338, 432].map((y) => (
-            <path key={`${x}-${y}`} d={`M${x} ${y - 16}l4.5 11.5L${x + 16} ${y}l-11.5 4.5L${x} ${y + 16}l-4.5-11.5L${x - 16} ${y}l11.5-4.5z`} />
-          ))
-        )}
-      </g>
+      <rect width="400" height="510" fill={`url(#${gid}-stars)`} />
 
       {/* layered arches */}
       <path d="M62 510V215a138 138 0 0 1 276 0v295Z" fill="none" stroke={p.archLine} strokeWidth="2.5" opacity="0.75" />
@@ -94,27 +98,25 @@ export function ArchArtwork({ variant = "maroon", className }: { variant?: ArtVa
       <path d="M218 252l9-13 9 13-9 10z" fill={p.archLine} />
 
       {/* roses + leaves, corners */}
-      <Leaf x={58} y={118} r={-38} s={1.15} fill={p.leaf} />
-      <Leaf x={86} y={86} r={-8} s={0.95} fill={p.leaf} />
-      <Rose x={66} y={96} s={1.25} p={p} />
-      <Rose x={112} y={66} s={0.85} p={p} />
-      <Rose x={42} y={150} s={0.8} p={p} />
-
-      <Leaf x={342} y={118} r={218} s={1.15} fill={p.leaf} />
-      <Leaf x={314} y={86} r={188} s={0.95} fill={p.leaf} />
-      <Rose x={334} y={96} s={1.25} p={p} />
-      <Rose x={288} y={66} s={0.85} p={p} />
-      <Rose x={358} y={150} s={0.8} p={p} />
-
-      <Leaf x={52} y={452} r={24} s={1.05} fill={p.leaf} />
-      <Rose x={58} y={438} s={1.0} p={p} />
-      <Leaf x={348} y={452} r={156} s={1.05} fill={p.leaf} />
-      <Rose x={342} y={438} s={1.0} p={p} />
+      <use href={`#${gid}-leaf`} transform="translate(58 118) rotate(-38) scale(1.15)" />
+      <use href={`#${gid}-leaf`} transform="translate(86 86) rotate(-8) scale(0.95)" />
+      <use href={`#${gid}-rose`} transform="translate(66 96) scale(1.25)" />
+      <use href={`#${gid}-rose`} transform="translate(112 66) scale(0.85)" />
+      <use href={`#${gid}-rose`} transform="translate(42 150) scale(0.8)" />
+      <use href={`#${gid}-leaf`} transform="translate(342 118) rotate(218) scale(1.15)" />
+      <use href={`#${gid}-leaf`} transform="translate(314 86) rotate(188) scale(0.95)" />
+      <use href={`#${gid}-rose`} transform="translate(334 96) scale(1.25)" />
+      <use href={`#${gid}-rose`} transform="translate(288 66) scale(0.85)" />
+      <use href={`#${gid}-rose`} transform="translate(358 150) scale(0.8)" />
+      <use href={`#${gid}-leaf`} transform="translate(52 452) rotate(24) scale(1.05)" />
+      <use href={`#${gid}-rose`} transform="translate(58 438)" />
+      <use href={`#${gid}-leaf`} transform="translate(348 452) rotate(156) scale(1.05)" />
+      <use href={`#${gid}-rose`} transform="translate(342 438)" />
 
       {/* gold sparkles */}
       <g fill={p.glow}>
         {[[128, 196], [272, 196], [104, 330], [296, 330], [200, 356]].map(([x, y]) => (
-          <path key={`${x}-${y}`} d={`M${x} ${y - 8}l2.2 5.8L${x + 8} ${y}l-5.8 2.2L${x} ${y + 8}l-2.2-5.8L${x - 8} ${y}l5.8-2.2z`} opacity="0.9" />
+          <use key={`${x}-${y}`} href={`#${gid}-spark`} transform={`translate(${x} ${y})`} />
         ))}
       </g>
     </svg>
@@ -142,7 +144,7 @@ export function QrArt({ className }: { seed?: number; className?: string }) {
 
 export function RingsIcon({ size = 26 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+    <svg className="ic" width={size} height={size} viewBox="0 0 24 24" strokeWidth="1.7" aria-hidden="true">
       <circle cx="9" cy="14.5" r="5.5" />
       <circle cx="15" cy="14.5" r="5.5" />
       <path d="M15 5.5 17 3l2 2.5-2 2.2z" fill="currentColor" stroke="none" />
@@ -167,7 +169,7 @@ export function Icon({ name, size = 22 }: { name: string; size?: number }) {
     user: <><circle cx="12" cy="8" r="4" /><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0" /></>,
   };
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg className="ic" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
       {paths[name] || paths.check}
     </svg>
   );

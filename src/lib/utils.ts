@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { CANONICAL_ORIGIN } from "./brand";
 
 export const PAYMENT_TYPES = ["EVC Plus", "eDahab", "Jeeb"] as const;
 
@@ -53,8 +54,9 @@ export function guestFilled(g: { claimed?: boolean; name?: string; phone?: strin
   return !!(g.claimed && (g.name || "").trim() && (g.phone || "").trim());
 }
 
+/** Canonical origin only (§10.1) — never an env/preview host. */
 export function siteUrl(): string {
-  return (process.env.NEXT_PUBLIC_SITE_URL || "").replace(/\/$/, "");
+  return CANONICAL_ORIGIN;
 }
 
 export function mapsUrl(w: { venue: string; location_text: string; venue_lat: number | null; venue_lng: number | null }): string {

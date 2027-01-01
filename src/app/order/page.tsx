@@ -2,6 +2,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { fetchJson } from "@/lib/http";
 import { mogadishuInputToIso } from "@/lib/wedding-shared";
+import Link from "next/link";
+import { ContactBand } from "@/components/PublicPage";
 
 const DESIGNS = [
   { value: "maroon", label: "Maroon" },
@@ -98,6 +100,9 @@ export default function OrderPage() {
         <h1>Order for <em>your meher</em></h1>
         <p className="muted">Your design. Your names. Your hall.<br />Guests are welcomed by name, and get paid secure.</p>
       </section>
+      <p className="center order-more">
+        <Link href="/somali-meher-invitations">How Casuumad meher invitations work</Link>
+      </p>
       <form className="card" onSubmit={submit}>
         <div className="grid2">
           <div><label htmlFor="order-groom">Groom name</label><input id="order-groom" autoComplete="name" required value={form.groom_name || ""} onChange={set("groom_name")} /></div>
@@ -130,13 +135,14 @@ export default function OrderPage() {
         </div>
         <div className="grid2">
           <div><label htmlFor="order-contact-name">Your name</label><input id="order-contact-name" autoComplete="name" value={form.contact_name || ""} onChange={set("contact_name")} /></div>
-          <div><label htmlFor="order-contact-phone">Your phone</label><input id="order-contact-phone" autoComplete="tel" inputMode="tel" value={form.contact_phone || ""} onChange={set("contact_phone")} placeholder="+252 61 000 0000" /></div>
+          <div><label htmlFor="order-contact-phone">Your phone</label><input id="order-contact-phone" autoComplete="tel" inputMode="tel" value={form.contact_phone || ""} onChange={set("contact_phone")} placeholder="Your phone number" /></div>
         </div>
         <label htmlFor="order-message">Message (short)</label>
         <input id="order-message" value={form.message || ""} onChange={set("message")} />
         <p className="center"><button className={`btn${busy ? " btn-spinner" : ""}`} disabled={busy || uploading}>{busy ? "Sending order…" : "Send order"}</button></p>
         {msg && <p className="center">{msg}</p>}
       </form>
+      <ContactBand />
     </main>
   );
 }

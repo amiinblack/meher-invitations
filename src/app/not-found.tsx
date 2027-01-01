@@ -19,8 +19,9 @@ export default function NotFound() {
           payment secure, no one leaves until paid. Guests: please open the personal
           link we sent you.
         </p>
-        <p>
+        <p className="hero-actions" style={{ justifyContent: "center" }}>
           <Link className="btn" href="/">Back home</Link>
+          <Link className="btn btn-ghost" href="/order">Order for your meher</Link>
         </p>
       </section>
     </main>

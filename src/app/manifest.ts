@@ -9,6 +9,7 @@ export default function manifest(): MetadataRoute.Manifest {
     description:
       "Personal meher invitations with two scans: welcomed by name at the door, paid sooryo secure. No one leaves until paid.",
     start_url: "/",
+    scope: "/",
     display: "standalone",
     theme_color: "#07331d",
     background_color: "#ffffff",

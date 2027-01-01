@@ -4,7 +4,10 @@ import { ArchArtwork, QrArt, Icon } from "@/components/Artwork";
 import { InvitationFinder } from "@/components/WeddingInvitations";
 import GateCard from "@/components/GateCard";
 import AdminWeddingsSection from "@/components/AdminWeddingsSection";
-import { SITE_NAME, SITE_TAGLINE, siteOrigin } from "@/lib/brand";
+import { SITE_NAME, canonicalUrl } from "@/lib/brand";
+import { HOME_FAQ } from "@/lib/public-content";
+import { OG_IMAGE, PUBLIC_ROBOTS, homeStructuredData } from "@/lib/seo";
+import { ContactBand, DesignGrid, WalletChips } from "@/components/PublicPage";
 
 /**
  * Homepage = public gate + SEO marketing (§9.4), server-rendered so
@@ -22,30 +25,24 @@ export const metadata: Metadata = {
     absolute: `${SITE_NAME} — Somali Meher Wedding Invitations | Door Check-In & Guest Sooryo`,
   },
   description: DESCRIPTION,
-  alternates: { canonical: "/" },
+  alternates: { canonical: canonicalUrl("/") },
+  robots: PUBLIC_ROBOTS,
   openGraph: {
     title: `${SITE_NAME} — Somali Meher Wedding Invitations | Door Check-In & Guest Sooryo`,
     description: DESCRIPTION,
-    url: "/",
+    url: canonicalUrl("/"),
     siteName: SITE_NAME,
     type: "website",
     locale: "en_US",
-    images: [{ url: "/og.png", width: 1200, height: 630, alt: `${SITE_NAME} — ${SITE_TAGLINE}` }],
+    images: [OG_IMAGE],
   },
   twitter: {
     card: "summary_large_image",
     title: `${SITE_NAME} — Somali Meher Wedding Invitations`,
     description: DESCRIPTION,
-    images: [{ url: "/og.png", width: 1200, height: 630, alt: `${SITE_NAME} — ${SITE_TAGLINE}` }],
+    images: [OG_IMAGE],
   },
 };
-
-const DESIGNS = [
-  { key: "maroon", photo: "/designs/design-maroon.webp", name: "Maroon", blurb: "Deep maroon, cream arch and gold — the classic meher look." },
-  { key: "ivory-gold", photo: "/designs/design-ivory-gold.webp", name: "Ivory Gold", blurb: "Soft ivory with gold roses, light and elegant." },
-  { key: "blush-rose", photo: "/designs/design-blush-rose.webp", name: "Blush Rose", blurb: "Blush pink roses for a gentle, romantic invitation." },
-  { key: "midnight", photo: "/designs/design-midnight.webp", name: "Midnight", blurb: "Midnight blue and gold, calm and premium." },
-];
 
 const JOURNEY = [
   { icon: "link", title: "Receive your link", text: "Your personal invitation arrives as one private link — made for you alone, with your name on the photo." },
@@ -56,75 +53,15 @@ const JOURNEY = [
   { icon: "wallet", title: "Paid", text: "Your sooryo arrives in full, paid by us. Payment secure — no one leaves until paid." },
 ];
 
-/** Visible FAQ — structured data below mirrors this word-for-word (§9.9). */
-const FAQ = [
-  {
-    q: "How does a guest get their invitation?",
-    a: "Each guest receives one personal link with their name on the invitation photo. That link opens only their wedding — their door pass and their sooryo, safe in their hands.",
-  },
-  {
-    q: "How are guests paid their sooryo?",
-    a: "Payment secure. The family holds the money safely until we pay every guest ourselves on EVC Plus, eDahab or Jeeb. No one leaves until paid, and no one leaves with 2 people's money.",
-  },
-  {
-    q: "Do guests need to sign in?",
-    a: "No. Guests open their personal link — no account, no password. Only the admin signs in, with Google.",
-  },
-  {
-    q: `How do we order ${SITE_NAME} for our meher?`,
-    a: "Tap Order for your meher, choose a design or bring your own design photo, and tell us your names, hall and how many guests. We will contact you to arrange everything.",
-  },
-];
-
-function structuredData() {
-  const origin = siteOrigin();
-  return {
-    "@context": "https://schema.org",
-    "@graph": [
-      {
-        "@type": "Organization",
-        "@id": `${origin}/#organization`,
-        name: SITE_NAME,
-        url: `${origin}/`,
-        logo: `${origin}/icon-512.png`,
-      },
-      {
-        "@type": "WebSite",
-        "@id": `${origin}/#website`,
-        name: SITE_NAME,
-        url: `${origin}/`,
-        publisher: { "@id": `${origin}/#organization` },
-      },
-      {
-        "@type": "Service",
-        "@id": `${origin}/#service`,
-        name: `${SITE_NAME} meher wedding invitations`,
-        serviceType: "Somali meher wedding invitation with door check-in and guest sooryo payment",
-        description:
-          "Every guest receives a personal photo invitation with two scans: welcomed by name at the door, and paid their sooryo secure. The family holds the money safely until we pay every guest ourselves. No one leaves until paid.",
-        provider: { "@id": `${origin}/#organization` },
-        areaServed: { "@type": "City", name: "Mogadishu, Somalia" },
-        url: `${origin}/order`,
-      },
-      {
-        "@type": "FAQPage",
-        "@id": `${origin}/#faq`,
-        mainEntity: FAQ.map((f) => ({
-          "@type": "Question",
-          name: f.q,
-          acceptedAnswer: { "@type": "Answer", text: f.a },
-        })),
-      },
-    ],
-  };
-}
+/** Visible FAQ — structured data mirrors this word-for-word (§9.9/§10.5). */
+const FAQ = HOME_FAQ;
 
 export default function Home() {
   return (
     <main>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData()) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(homeStructuredData(FAQ)) }}
       />
 
       {/* ================= HERO + ADMIN GATE ================= */}
@@ -147,6 +84,9 @@ export default function Home() {
               <Link className="btn" href="/order">Order for your meher</Link>
               <a className="btn btn-ghost" href="#how-it-works">See how it works</a>
             </div>
+            <p className="hero-more">
+              <Link href="/somali-meher-invitations">Somali meher invitations in Mogadishu</Link>
+            </p>
             <div className="trust-row">
               <span><Icon name="user" size={18} /> Your invitation, only for you</span>
               <span><Icon name="shield" size={18} /> Payment secure</span>
@@ -196,11 +136,7 @@ export default function Home() {
       </section>
 
       {/* ================= WALLET CHIPS ================= */}
-      <div className="wallet-row" aria-label="Payment wallets">
-        <span className="wallet-chip"><i /><b>EVC Plus</b><span>Hormuud</span></span>
-        <span className="wallet-chip"><i /><b>eDahab</b><span>Somtel</span></span>
-        <span className="wallet-chip"><i /><b>Jeeb</b><span>Somnet</span></span>
-      </div>
+      <WalletChips />
 
       {/* Admin only: Weddings Coming Up (renders/fetches nothing otherwise) */}
       <AdminWeddingsSection />
@@ -278,27 +214,10 @@ export default function Home() {
             </p>
           </div>
 
-          <div className="design-grid">
-            {DESIGNS.map((d) => (
-              <article className="design-card" key={d.key}>
-                <div className="design-arch">
-                  <img
-                    loading="lazy"
-                    decoding="async"
-                    width={800}
-                    height={1000}
-                    src={d.photo}
-                    alt={`${d.name} meher invitation design`}
-                  />
-                </div>
-                <h3>{d.name}</h3>
-                <p>{d.blurb}</p>
-                <Link className="btn btn-ghost btn-small" href={`/order?design=${d.key}`}>
-                  Order this design
-                </Link>
-              </article>
-            ))}
-          </div>
+          <DesignGrid />
+          <p className="center section-more">
+            <Link href="/meher-invitation-designs">See meher invitation designs</Link>
+          </p>
         </div>
       </section>
 
@@ -342,6 +261,9 @@ export default function Home() {
             <div className="stat"><b>1</b><span>sooryo per guest</span></div>
             <div className="stat"><b>5 min</b><span>from request to paid</span></div>
           </div>
+          <p className="center section-more">
+            <Link href="/guest-sooryo-payment">How guest sooryo payment works</Link>
+          </p>
         </div>
       </section>
 
@@ -387,6 +309,9 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      {/* ================= CONTACT (§10.7) ================= */}
+      <ContactBand />
     </main>
   );
 }

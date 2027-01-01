@@ -4,7 +4,7 @@ import QRCode from "qrcode";
 import { downloadInvitationPhoto, shareInvitationPhoto, INSET_ERROR_LINE } from "@/lib/invitation-photo";
 import { weddingPhoto, couplePhoto, fmtDateSafe, safeTime } from "@/lib/wedding-shared";
 import { fetchJson } from "@/lib/http";
-import { SITE_NAME } from "@/lib/brand";
+import { SITE_NAME, inviteUrl } from "@/lib/brand";
 
 /**
  * Keyed by token: opening a different invitation link remounts the
@@ -85,10 +85,10 @@ function InvitePageInner({ token }: { token: string }) {
   }, [load]);
   useEffect(() => {
     let cancelled = false;
-    const url = `${window.location.origin}/invite/${token}`;
+    const url = inviteUrl(token);
     QRCode.toDataURL(url, { width: 320, margin: 1 })
       .then((v) => { if (!cancelled) setDoorQr(v); }).catch(() => {});
-    QRCode.toDataURL(`${url}#get-paid`, { width: 320, margin: 1 })
+    QRCode.toDataURL(inviteUrl(token, "get-paid"), { width: 320, margin: 1 })
       .then((v) => { if (!cancelled) setPayQr(v); }).catch(() => {});
     return () => { cancelled = true; };
   }, [token]);
@@ -238,7 +238,7 @@ function InvitePageInner({ token }: { token: string }) {
     if (sharing) return;
     setSharing(true);
     try {
-      const link = `${window.location.origin}/invite/${token}`;
+      const link = inviteUrl(token);
       const text =
         `My invitation to the meher of ${wedding.groom_name} & ${wedding.bride_name} ` +
         `on ${fmtDateSafe(wedding.starts_at)} at ${wedding.venue || ""}. My invitation link: ${link}`;

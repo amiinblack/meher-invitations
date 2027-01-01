@@ -3,6 +3,7 @@ import { serviceClient } from "@/lib/supabase";
 import { requireAdmin, isError } from "@/lib/auth";
 import { csvEscape } from "@/lib/utils";
 import { resolveWeddingGroup } from "@/lib/wedding-group";
+import { inviteUrl } from "@/lib/brand";
 
 export const dynamic = "force-dynamic";
 
@@ -33,9 +34,9 @@ async function GETHandler(req: NextRequest, { params }: { params: { id: string }
   } else {
     const { data, error } = await supabase.from("guests").select("*").in("wedding_id", group.groupIds).order("created_at");
     if (error) return NextResponse.json({ error: "Could not load invitations for the CSV. Please try again." }, { status: 500 });
-    csv = "name,phone,code,claimed,checked_in,party_size,side\n" +
+    csv = "name,phone,code,claimed,checked_in,party_size,side,invite_link\n" +
       (data || []).map((g: any) =>
-        [g.name, g.phone, g.code, g.claimed ? "yes" : "no", g.checked_in_at || "", g.party_size, g.side]
+        [g.name, g.phone, g.code, g.claimed ? "yes" : "no", g.checked_in_at || "", g.party_size, g.side, g.token ? inviteUrl(g.token) : ""]
           .map(csvEscape).join(",")
       ).join("\n");
   }

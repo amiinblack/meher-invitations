@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { useAuth } from "@/components/AuthProvider";
 import GateCard, { GateCardSkeleton } from "@/components/GateCard";
-import { SITE_NAME } from "@/lib/brand";
+import { SITE_NAME, inviteUrl } from "@/lib/brand";
 import { downloadInvitationPhoto, shareInvitationPhoto, INSET_ERROR_LINE } from "@/lib/invitation-photo";
 import { dedupeWeddings, weddingPhoto, couplePhoto, fmtDateSafe, safeTime, mogadishuInputValue, mogadishuInputToIso } from "@/lib/wedding-shared";
 import { readJson } from "@/lib/http";
@@ -232,11 +232,11 @@ export default function AdminPage() {
     (async () => {
       const entries: Record<string, { door: string; pay: string }> = {};
       for (const g of missing) {
-        const url = `${window.location.origin}/invite/${g.token}`;
+        const url = inviteUrl(g.token);
         try {
           entries[g.token] = {
             door: await QRCode.toDataURL(url, { width: 320, margin: 1 }),
-            pay: await QRCode.toDataURL(`${url}#get-paid`, { width: 320, margin: 1 }),
+            pay: await QRCode.toDataURL(inviteUrl(g.token, "get-paid"), { width: 320, margin: 1 }),
           };
         } catch { /* row shows a placeholder until scans are ready */ }
       }
@@ -439,8 +439,10 @@ export default function AdminPage() {
     spotsLeft: w?.guest_limit ? Math.max(0, w.guest_limit - allGuests.length) : null,
   };
 
+  // Always casuumad.com (§10.1): copy-link, WhatsApp text/caption and
+  // both QR scans (via guestPhotoOpts) share this one builder.
   function inviteLink(g: any) {
-    return `${window.location.origin}/invite/${g.token}`;
+    return inviteUrl(g.token);
   }
   function inviteText(g: any) {
     const date = w ? fmtDT(w.starts_at) : "";
@@ -468,7 +470,7 @@ export default function AdminPage() {
     const url = inviteLink(g);
     const scans = qrMap[g.token] || {
       door: await QRCode.toDataURL(url, { width: 320, margin: 1 }).catch(() => ""),
-      pay: await QRCode.toDataURL(`${url}#get-paid`, { width: 320, margin: 1 }).catch(() => ""),
+      pay: await QRCode.toDataURL(inviteUrl(g.token, "get-paid"), { width: 320, margin: 1 }).catch(() => ""),
     };
     return {
       onInsetError,

@@ -11,6 +11,18 @@ import { SITE_NAME, SITE_SUBLINE } from "@/lib/brand";
  * shown to the public or guests; a guest is never one tap from the
  * wedding list or admin screens.
  */
+/**
+ * Public nav (§10.4 as amended by §10.9): one row at every width.
+ * Invitations/Designs join the row on wider screens; on mobile
+ * (≤860px) only Order + Sign in show, and the content pages are
+ * reached via footer, homepage sections and breadcrumbs.
+ */
+const PUBLIC_LINKS = [
+  { href: "/somali-meher-invitations", label: "Invitations", wideOnly: true },
+  { href: "/meher-invitation-designs", label: "Designs", wideOnly: true },
+  { href: "/order", label: "Order", wideOnly: false },
+];
+
 const ADMIN_LINKS = [
   { href: "/invitations", label: "Invitation" },
   { href: "/order", label: "Order" },
@@ -103,7 +115,7 @@ export default function TopNav() {
   const checking = auth.status === "checking" || auth.status === "verifying";
 
   return (
-    <header className={`topnav${scrolled ? " scrolled" : ""}`}>
+    <header className={`topnav${scrolled ? " scrolled" : ""}${auth.status === "admin" ? " topnav-admin" : ""}`}>
       <div className="topnav-inner">
         <Brand />
         <nav className="topnav-links" aria-label="Main" ref={navRef}>
@@ -113,20 +125,28 @@ export default function TopNav() {
           )}
           {checking && (
             <span className="nav-skeletons" aria-hidden="true">
+              <span className="skeleton nav-skeleton nav-wide-only" style={{ width: 118 }} />
+              <span className="skeleton nav-skeleton nav-wide-only" style={{ width: 96 }} />
               <span className="skeleton nav-skeleton" style={{ width: 84 }} />
               <span className="skeleton nav-skeleton" style={{ width: 104 }} />
             </span>
           )}
           {!checking && auth.status !== "admin" && (
             <>
-              <Link
-                href="/order"
-                prefetch
-                aria-current={pathname === "/order" ? "page" : undefined}
-                className={pathname === "/order" ? "active-static" : undefined}
-              >
-                Order
-              </Link>
+              {PUBLIC_LINKS.map((l) => (
+                <Link
+                  key={l.href}
+                  href={l.href}
+                  prefetch
+                  aria-current={pathname === l.href ? "page" : undefined}
+                  className={[
+                    pathname === l.href ? "active-static" : "",
+                    l.wideOnly ? "nav-wide-only" : "",
+                  ].filter(Boolean).join(" ") || undefined}
+                >
+                  {l.label}
+                </Link>
+              ))}
               {auth.status === "not-admin" ? (
                 <button
                   type="button"

@@ -22,6 +22,24 @@ const OG_IMAGE = {
   alt: `${SITE_NAME} — ${SITE_TAGLINE}`,
 };
 
+/**
+ * Search-engine site verification (§10.10), env-provided by the owner
+ * from Search Console / Bing Webmaster Tools. Unset = no tag rendered.
+ * Google: GOOGLE_SITE_VERIFICATION. Bing: BING_SITE_VERIFICATION
+ * (BING_VERIFICATION also accepted). Values are the content= codes
+ * only, never invented here.
+ */
+const googleVerification = (process.env.GOOGLE_SITE_VERIFICATION || "").trim();
+const bingVerification = (
+  process.env.BING_SITE_VERIFICATION ||
+  process.env.BING_VERIFICATION ||
+  ""
+).trim();
+const verification: Metadata["verification"] = {
+  ...(googleVerification ? { google: googleVerification } : {}),
+  ...(bingVerification ? { other: { "msvalidate.01": bingVerification } } : {}),
+};
+
 export const metadata: Metadata = {
   metadataBase: new URL(siteOrigin()),
   title: {
@@ -32,6 +50,7 @@ export const metadata: Metadata = {
     `${SITE_NAME} gives every meher guest a personal invitation with two scans: welcomed by name at the door, and paid their sooryo secure. No one leaves until paid.`,
   applicationName: SITE_NAME,
   manifest: "/manifest.webmanifest",
+  ...(googleVerification || bingVerification ? { verification } : {}),
   icons: {
     icon: [
       { url: "/icon.svg", type: "image/svg+xml" },
