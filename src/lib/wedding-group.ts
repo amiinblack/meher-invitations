@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { weddingGroupKey } from "@/lib/wedding-shared";
+import { weddingGroupKey } from "@/lib/wedding-seed";
 
 /**
  * Server-only: resolve one wedding id to every duplicate row id of that

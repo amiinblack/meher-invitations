@@ -1,4 +1,5 @@
 "use client";
+import { SITE_NAME } from "@/lib/brand";
 
 export default function GlobalError({ reset }: { error: Error; reset: () => void }) {
   return (
@@ -6,7 +7,7 @@ export default function GlobalError({ reset }: { error: Error; reset: () => void
       <body style={{ margin: 0, fontFamily: "Georgia, serif", background: "#fff", color: "#0b3d24" }}>
         <main style={{ maxWidth: 640, margin: "0 auto", padding: "64px 20px", textAlign: "center" }}>
           <p style={{ letterSpacing: "0.3em", textTransform: "uppercase", color: "#0b6b3a", fontWeight: 700, fontSize: 12 }}>
-            Meher &amp; Wedding
+            {SITE_NAME}
           </p>
           <h1 style={{ fontWeight: 600 }}>Something went wrong</h1>
           <p style={{ color: "#5f7268", lineHeight: 1.6 }}>

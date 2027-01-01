@@ -1,3 +1,5 @@
+import { SITE_NAME } from "./brand";
+
 /**
  * Composite invitation photo: design photo with the couple's own exact photo
  * as a second inset photo inside it, plus a bottom strip with the guest's
@@ -131,10 +133,14 @@ export async function buildInvitationPhotoBlob(opts: InvitationPhotoOpts): Promi
   // Bottom strip
   ctx.fillStyle = "#07331d"; ctx.fillRect(0, designH, W, stripH);
   ctx.fillStyle = "#ffffff"; ctx.textAlign = "center";
+  ctx.font = "bold 21px Georgia";
+  ctx.fillStyle = "#e8d9a8";
+  ctx.fillText(SITE_NAME.toUpperCase(), W / 2, designH + 34);
+  ctx.fillStyle = "#ffffff";
   ctx.font = "bold 40px Georgia";
-  ctx.fillText(opts.dearName, W / 2, designH + 64);
+  ctx.fillText(opts.dearName, W / 2, designH + 78);
   ctx.font = "26px Georgia";
-  ctx.fillText(`${safeDateLine(opts.startsAt, { day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit" })} · ${opts.venue || ""}`, W / 2, designH + 108);
+  ctx.fillText(`${safeDateLine(opts.startsAt, { day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit" })} · ${opts.venue || ""}`, W / 2, designH + 118);
 
   const qrSize = 220, y = designH + 140;
   // Both private scans must be on the photo — fail loudly, never download

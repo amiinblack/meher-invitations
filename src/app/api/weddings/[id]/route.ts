@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { serviceClient } from "@/lib/supabase";
+import { withCurrentPhotoPaths, currentDesignPath } from "@/lib/wedding-seed";
 import { requireAdmin, isError, audit } from "@/lib/auth";
 import { paymentIsOpen } from "@/lib/utils";
 import { checkPhotoUrl } from "@/lib/photo-url";
@@ -26,12 +27,12 @@ async function PATCHHandler(req: NextRequest, { params }: { params: { id: string
   if ("design_photo_url" in b) {
     const check = checkPhotoUrl(b.design_photo_url, ["design-photos"], { allowLocalDesign: true, label: "Design photo" });
     if (!check.ok) return NextResponse.json({ error: check.error }, { status: 400 });
-    patch.design_photo_url = check.value;
+    patch.design_photo_url = currentDesignPath(check.value);
   }
   if ("couple_photo_url" in b) {
     const check = checkPhotoUrl(b.couple_photo_url, ["couple-photos", "design-photos"], { allowLocalDesign: true, label: "Couple photo" });
     if (!check.ok) return NextResponse.json({ error: check.error }, { status: 400 });
-    patch.couple_photo_url = check.value;
+    patch.couple_photo_url = currentDesignPath(check.value);
   }
   for (const k of ["amount_per_person_cents", "number_of_people", "guest_limit"] as const) {
     if (k in b) {
@@ -65,7 +66,7 @@ async function PATCHHandler(req: NextRequest, { params }: { params: { id: string
   const { data, error } = await supabase.from("weddings").update(patch).eq("id", params.id).select().single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   await audit(params.id, admin.email, "wedding_updated", Object.keys(patch).join(","));
-  return NextResponse.json({ wedding: { ...data, payment_open: paymentIsOpen(data) } });
+  return NextResponse.json({ wedding: { ...withCurrentPhotoPaths(data), payment_open: paymentIsOpen(data) } });
 }
 
 /**

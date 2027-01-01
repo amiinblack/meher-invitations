@@ -6,6 +6,8 @@
  * site's image, or a script-bearing URL as their photo.
  */
 
+import { currentDesignPath } from "./wedding-seed";
+
 export const PHOTO_BUCKETS = ["design-photos", "couple-photos", "guest-photos"] as const;
 export type PhotoBucket = (typeof PHOTO_BUCKETS)[number];
 
@@ -72,7 +74,7 @@ export function checkPhotoUrl(
     return { ok: true, value: null };
   }
   const raw = String(value).trim();
-  if (opts.allowLocalDesign && isLocalDesignPath(raw)) return { ok: true, value: raw };
+  if (opts.allowLocalDesign && isLocalDesignPath(raw)) return { ok: true, value: currentDesignPath(raw) };
   for (const bucket of buckets) {
     if (storageObjectPath(raw, bucket)) return { ok: true, value: raw };
   }

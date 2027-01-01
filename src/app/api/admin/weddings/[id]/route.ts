@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { serviceClient } from "@/lib/supabase";
+import { withCurrentPhotoPaths } from "@/lib/wedding-seed";
 import { requireAdmin, isError } from "@/lib/auth";
 import { organizerTotals, paymentIsOpen } from "@/lib/utils";
 import { resolveWeddingGroup } from "@/lib/wedding-group";
@@ -59,7 +60,7 @@ async function GETHandler(req: NextRequest, { params }: { params: { id: string }
   const paidCents = (payouts || []).filter((p: any) => p.status === "paid").reduce((s: number, p: any) => s + p.amount_cents, 0);
 
   return NextResponse.json({
-    wedding: { ...wedding, payment_open: paymentIsOpen(wedding), duplicate_ids: groupIds },
+    wedding: { ...withCurrentPhotoPaths(wedding), payment_open: paymentIsOpen(wedding), duplicate_ids: groupIds },
     guests: guestsWithPhotos,
     payouts: payouts || [],
     audit: auditLog || [],

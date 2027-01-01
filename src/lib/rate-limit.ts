@@ -43,4 +43,18 @@ export function rateLimit(key: string, limit: number, windowMs: number): boolean
   return true;
 }
 
+/** True when this key is already at its limit (records nothing). */
+export function rateLimitExceeded(key: string, limit: number, windowMs: number): boolean {
+  const cutoff = Date.now() - windowMs;
+  return (hits.get(key) || []).filter((t) => t > cutoff).length >= limit;
+}
+
+/** Record one hit for this key (e.g. a failed invite-token lookup). */
+export function recordRateHit(key: string, windowMs: number): void {
+  const now = Date.now();
+  const list = (hits.get(key) || []).filter((t) => t > now - windowMs);
+  list.push(now);
+  hits.set(key, list);
+}
+
 export const RATE_LIMIT_ERROR = "Too many tries just now. Please wait a little and try again.";

@@ -1,16 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { serviceClient } from "@/lib/supabase";
-import { requireAdmin, isError, audit } from "@/lib/auth";
+import { requireAdmin, isError, audit, NO_STORE } from "@/lib/auth";
 import { organizerTotals, paymentIsOpen } from "@/lib/utils";
-import { PERMANENT_WEDDINGS, dedupeWeddings, permanentFor } from "@/lib/wedding-shared";
+import { PERMANENT_WEDDINGS, dedupeWeddingsServer, permanentFor, withCurrentPhotoPaths } from "@/lib/wedding-seed";
 import { checkPhotoUrl } from "@/lib/photo-url";
 
 export const dynamic = "force-dynamic";
 
 /**
  * The 4 house weddings are always there AND fully manageable in Admin.
- * Seeding is INSERT-ONLY and runs on this public GET, so it must never
- * delete or overwrite a row: a public read deleting data can cascade
+ * Seeding is INSERT-ONLY and runs on this admin-only GET (§9.8), so it
+ * must never delete or overwrite a row: a read deleting data can cascade
  * away a row that just received a guest or payout. A house wedding is
  * present only when an exact house-seed row exists (names + venue +
  * date + design-photo path — see permanentFor); a real same-name
@@ -31,7 +31,7 @@ async function ensurePermanentWeddings(supabase: ReturnType<typeof serviceClient
       (existing || []).map((x: any) => permanentFor(x)?.id).filter(Boolean)
     );
     for (const w of PERMANENT_WEDDINGS) {
-      if (present.has(w.id)) continue;
+      if (!w.id || present.has(w.id)) continue;
       const { error: insertError } = await supabase.from("weddings").insert({
         groom_name: w.groom_name, bride_name: w.bride_name, starts_at: w.starts_at,
         venue: w.venue, location_text: w.location_text, design_style: w.design_style,
@@ -46,8 +46,15 @@ async function ensurePermanentWeddings(supabase: ReturnType<typeof serviceClient
   }
 }
 
-/** Public: upcoming weddings. Money amounts are never exposed here. */
-async function GETHandler() {
+/**
+ * Admin-only (§9.8/C4): 401 signed out, 403 not admin, no wedding
+ * fields either way. Every caller sends the bearer token and only
+ * calls after server-verified admin state. House seeding therefore
+ * only ever runs for Admin — insert-only, as before.
+ */
+async function GETHandler(req: NextRequest) {
+  const admin = await requireAdmin(req);
+  if (isError(admin)) return admin;
   try {
     const supabase = serviceClient();
     await ensurePermanentWeddings(supabase);
@@ -57,7 +64,7 @@ async function GETHandler() {
         "id,groom_name,bride_name,starts_at,created_at,venue,location_text,venue_lat,venue_lng,route_explanation,message,design_style,design_photo_url,couple_photo_url,money_hidden,payment_open_manual,payment_unlock_at"
       )
       .order("starts_at", { ascending: true });
-    if (error) return NextResponse.json({ error: "Could not load weddings. Please refresh." }, { status: 500 });
+    if (error) return NextResponse.json({ error: "Could not load weddings. Please refresh." }, { status: 500, headers: NO_STORE });
     // Invitation counts per wedding row, so de-duplication can prefer the
     // duplicate row that actually holds invitations (§7: never show 0
     // while invitations exist on another row of the same couple).
@@ -67,11 +74,11 @@ async function GETHandler() {
     for (const g of guestRows || []) counts.set(g.wedding_id, (counts.get(g.wedding_id) || 0) + 1);
     const withCounts = (data || []).map((w: any) => ({ ...w, invitation_count: counts.get(w.id) || 0 }));
     return NextResponse.json({
-      weddings: dedupeWeddings(withCounts).map((w: any) => ({ ...w, payment_open: paymentIsOpen(w) })),
-    });
+      weddings: dedupeWeddingsServer(withCounts).map((w: any) => ({ ...w, payment_open: paymentIsOpen(w) })),
+    }, { headers: NO_STORE });
   } catch (e) {
     console.error("GET /api/weddings failed", e);
-    return NextResponse.json({ error: "Could not load weddings. Please refresh." }, { status: 500 });
+    return NextResponse.json({ error: "Could not load weddings. Please refresh." }, { status: 500, headers: NO_STORE });
   }
 }
 
@@ -125,7 +132,7 @@ async function POSTHandler(req: NextRequest) {
     .single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   await audit(data.id, admin.email, "wedding_created", `${data.groom_name} & ${data.bride_name}`);
-  return NextResponse.json({ wedding: data, totals: organizerTotals(amount, people) });
+  return NextResponse.json({ wedding: withCurrentPhotoPaths(data), totals: organizerTotals(amount, people) }, { headers: NO_STORE });
 }
 
 // apiErrorWrapper: every API error is JSON, never an empty 500.

@@ -1,10 +1,11 @@
 "use client";
+import { SITE_NAME } from "@/lib/brand";
 
 export default function ErrorPage({ reset }: { error: Error; reset: () => void }) {
   return (
     <main className="wrap center">
       <section className="page-head">
-        <p className="eyebrow">Meher &amp; Wedding</p>
+        <p className="eyebrow">{SITE_NAME}</p>
         <h1>Something went <em>wrong</em></h1>
         <p className="muted">
           Please try again. Your invitation and your payment are safe —

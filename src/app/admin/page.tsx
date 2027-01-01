@@ -1,24 +1,15 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
-import { browserClient } from "@/lib/supabase";
+import { useAuth } from "@/components/AuthProvider";
+import GateCard, { GateCardSkeleton } from "@/components/GateCard";
+import { SITE_NAME } from "@/lib/brand";
 import { downloadInvitationPhoto, shareInvitationPhoto, INSET_ERROR_LINE } from "@/lib/invitation-photo";
-import { PERMANENT_WEDDINGS, dedupeWeddings, weddingPhoto, couplePhoto, fmtDateSafe, safeTime, houseKey, mogadishuInputValue, mogadishuInputToIso } from "@/lib/wedding-shared";
-import { fetchJson, readJson } from "@/lib/http";
+import { dedupeWeddings, weddingPhoto, couplePhoto, fmtDateSafe, safeTime, mogadishuInputValue, mogadishuInputToIso } from "@/lib/wedding-shared";
+import { readJson } from "@/lib/http";
 import { ModalShell } from "@/components/Modal";
 
 
-const PERMANENT: any[] = PERMANENT_WEDDINGS.map((w) => ({
-  ...w,
-  id: `perm-${w.id}`,
-  permanent: true,
-  amount_per_person_cents: 2000,
-  number_of_people: 100,
-  guest_limit: 100,
-  edit_lock_at: null,
-  money_hidden: true,
-  payment_open: false,
-}));
 
 function fmtDT(iso: any) {
   if (!iso || safeTime(iso) === null) return "Not set";
@@ -31,7 +22,8 @@ function isoOrNull(v: any) {
 function money(cents: any) { return `$${((Number(cents) || 0) / 100).toLocaleString()}`; }
 
 export default function AdminPage() {
-  const [session, setSession] = useState<any>(null);
+  const auth = useAuth();
+  const isAdmin = auth.status === "admin";
   const [weddings, setWeddings] = useState<any[]>([]);
   const [selected, setSelected] = useState<string>("");
   const [detail, setDetail] = useState<any>(null);
@@ -100,25 +92,20 @@ export default function AdminPage() {
     } catch { /* storage unavailable — selection still works this visit */ }
   }, []);
 
-  const authHeaders = useCallback(() => ({
-    "Content-Type": "application/json",
-    Authorization: `Bearer ${session?.access_token || ""}`,
-  }), [session]);
 
-  const [authError, setAuthError] = useState("");
+
+  // Sign-out (here, homepage, or another tab) clears every admin datum.
   useEffect(() => {
-    const supabase = browserClient();
-    if (!supabase) { setAuthError("Sign-in is not available right now. Please refresh and try again."); return; }
-    supabase.auth.getSession()
-      .then(({ data }) => setSession(data.session))
-      .catch(() => setAuthError("Could not check sign-in. Please refresh and try again."));
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
-    return () => sub.subscription.unsubscribe();
-  }, []);
+    if (isAdmin) return;
+    setWeddings([]); setOrders([]); setDetail(null); setViewed(null);
+    setNewInvites([]); setQrMap({}); setCounts({});
+    selectedRef.current = ""; setSelected("");
+    setWeddingsLoaded(false); setOrdersLoaded(false);
+  }, [isAdmin]);
 
   const loadWeddings = useCallback(async () => {
     try {
-      const res = await fetchJson("/api/weddings", undefined, "Could not load weddings. Please refresh.");
+      const res = await auth.adminFetch("/api/weddings", undefined, "Could not load weddings. Please refresh.");
       const d = res.data;
       if (!res.ok || !Array.isArray(d.weddings)) {
         // Keep whatever list is already on screen — a failed reload
@@ -152,11 +139,11 @@ export default function AdminPage() {
           if (saved) setMsg(`That wedding is no longer here, so we opened ${list[0].groom_name} & ${list[0].bride_name} instead.`);
         }
       }
-      if (session) {
+      if (isAdmin) {
         const versionAtStart = countsVersion.current;
         const entries = await Promise.all(list.map(async (x: any) => {
           try {
-            const rr = await fetchJson(`/api/admin/weddings/${x.id}`, { headers: { Authorization: `Bearer ${session.access_token}` } });
+            const rr = await auth.adminFetch(`/api/admin/weddings/${x.id}`);
             if (!rr.ok || !Array.isArray(rr.data.guests)) return null;
             return [x.id, rr.data.guests.length] as const;
           } catch { return null; }
@@ -170,15 +157,15 @@ export default function AdminPage() {
       setMsg("Could not load weddings — check your connection and refresh.");
       setWeddingsLoaded(true);
     }
-  }, [session, selectWedding]);
+  }, [isAdmin, selectWedding]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadDetail = useCallback(async () => {
-    if (!selected || !session) return;
+    if (!selected || !isAdmin) return;
     const forId = selected;
     const seq = ++detailSeq.current;
     setDetailLoading(true);
     try {
-      const res = await fetchJson(`/api/admin/weddings/${forId}`, { headers: authHeaders() });
+      const res = await auth.adminFetch(`/api/admin/weddings/${forId}`);
       const d = res.data;
       // A slow answer for a wedding Admin already switched away from must
       // never overwrite the current wedding's list (§7.4).
@@ -206,12 +193,12 @@ export default function AdminPage() {
     } finally {
       if (seq === detailSeq.current) setDetailLoading(false);
     }
-  }, [selected, session, authHeaders, weddings]);
+  }, [selected, isAdmin, weddings]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadOrders = useCallback(async () => {
-    if (!session) return;
+    if (!isAdmin) return;
     try {
-      const res = await fetchJson("/api/orders", { headers: authHeaders() });
+      const res = await auth.adminFetch("/api/orders");
       if (!res.ok || !Array.isArray(res.data.orders)) {
         setMsg(`Could not load orders: ${res.error || "please try again."}`);
       } else setOrders(res.data.orders);
@@ -220,9 +207,9 @@ export default function AdminPage() {
     } finally {
       setOrdersLoaded(true);
     }
-  }, [session, authHeaders]);
+  }, [isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { if (session) { loadWeddings(); loadOrders(); } }, [session]); // eslint-disable-line
+  useEffect(() => { if (isAdmin) { loadWeddings(); loadOrders(); } }, [isAdmin]); // eslint-disable-line
   useEffect(() => {
     if (!selected) return;
     switcherRef.current
@@ -260,31 +247,6 @@ export default function AdminPage() {
     return () => { cancelled = true; };
   }, [detail?.guests]); // eslint-disable-line
 
-  async function signIn() {
-    await withBusy("signin", async () => {
-      const supabase = browserClient();
-      if (!supabase) { setAuthError("Sign-in is not available right now. Please refresh and try again."); return; }
-      try {
-        const { error } = await supabase.auth.signInWithOAuth({
-          provider: "google",
-          options: { redirectTo: `${window.location.origin}/admin` },
-        });
-        if (error) setAuthError("Could not open Google sign-in. Please try again.");
-      } catch {
-        setAuthError("Could not open Google sign-in. Please try again.");
-      }
-    });
-  }
-
-  async function signOut() {
-    if (busyRef.current.has("signout")) return;
-    busyRef.current.add("signout"); setBusy((b) => ({ ...b, signout: true }));
-    const supabase = browserClient();
-    try { await supabase?.auth.signOut(); } catch { /* still leave cleanly */ }
-    setSession(null);
-    setWeddings([]); setOrders([]); selectedRef.current=""; setSelected(""); setDetail(null);
-    window.location.href = "/";
-  }
 
   /**
    * Every admin action goes through here: an HTTP failure, empty 200
@@ -293,9 +255,9 @@ export default function AdminPage() {
    * really did it.
    */
   async function api(url: string, method: string, body?: any) {
-    const res = await fetchJson(url, {
+    const res = await auth.adminFetch(url, {
       method,
-      headers: authHeaders(),
+      headers: { "Content-Type": "application/json" },
       body: body ? JSON.stringify(body) : undefined,
     });
     if (!res.ok) {
@@ -339,9 +301,8 @@ export default function AdminPage() {
     try {
       const fd = new FormData();
       fd.append("file", file); fd.append("bucket", bucket);
-      const res = await fetchJson("/api/upload", {
+      const res = await auth.adminFetch("/api/upload", {
         method: "POST",
-        headers: { Authorization: `Bearer ${session?.access_token || ""}` },
         body: fd,
       }, "Upload failed — please try again.");
       const d = res.data;
@@ -419,7 +380,7 @@ export default function AdminPage() {
   async function downloadCsv(type: string) {
     await withBusy(`csv-${type}`, async () => {
     try {
-      const r = await fetch(`/api/admin/weddings/${selected}/export?type=${type}`, { headers: authHeaders() });
+      const r = await auth.adminFetchRaw(`/api/admin/weddings/${selected}/export?type=${type}`);
       if (!r.ok) { const res = await readJson(r, "CSV download failed — please try again."); setMsg(res.error); return; }
       const blob = await r.blob();
       const url = URL.createObjectURL(blob);
@@ -432,13 +393,18 @@ export default function AdminPage() {
     });
   }
 
-  if (!session) {
+  if (!isAdmin) {
+    const checking = auth.status === "checking" || auth.status === "verifying";
     return (
-      <main className="wrap center">
+      <main className="wrap">
         <section className="page-head"><p className="eyebrow">Admin</p><h1>Admin <em>sign in</em></h1>
-        <p className="muted">Sign in with Google. Only approved admin emails can manage weddings.</p>
-        {authError && <p className="error" role="alert">{authError}</p>}
-        <p><button className="btn" onClick={signIn} disabled={busy.signin}>{busy.signin ? "Opening Google…" : "Sign in with Google"}</button></p></section>
+        <p className="muted">Sign in with Google. Only approved admin emails can manage weddings.</p></section>
+        <div className="gate-wrap">
+          {checking && !auth.checkError
+            ? <GateCardSkeleton />
+            : <GateCard returnTo="/admin" heading="Admin sign in"
+                line="Sign in with Google to manage your weddings. Only approved admin emails can enter." />}
+        </div>
       </main>
     );
   }
@@ -541,7 +507,7 @@ export default function AdminPage() {
       const result = await shareInvitationPhoto({
         ...(await guestPhotoOpts(g, () => { insetFailed = true; })),
         text: inviteText(g),
-        title: `${w.groom_name} & ${w.bride_name} — Meher Invitation`,
+        title: `${w.groom_name} & ${w.bride_name} — ${SITE_NAME} Invitation`,
         whatsappUrl: whatsappLink(g),
       });
       // Never claim "sent" — the site cannot know. Cancel stays quiet too.
@@ -588,7 +554,7 @@ export default function AdminPage() {
     await withBusy(`guest-${g.id}-delete`, async () => {
       setDeletingIds((m) => ({ ...m, [g.id]: true }));
       try {
-        const res = await fetchJson(`/api/admin/guests/${g.id}`, { method: "DELETE", headers: authHeaders() }, "Invitation was NOT deleted. Please try again.");
+        const res = await auth.adminFetch(`/api/admin/guests/${g.id}`, { method: "DELETE" }, "Invitation was NOT deleted. Please try again.");
         if (!res.ok || res.data.ok !== true) { setMsg(res.error || "Invitation was NOT deleted. Please try again."); setDeletingIds((m) => ({ ...m, [g.id]: false })); }
         else {
           // Let the row animate out before the list refreshes.
@@ -606,42 +572,25 @@ export default function AdminPage() {
   }
 
   const dbWeddings = dedupeWeddings(weddings);
-  const dbHouseKeys = new Set(dbWeddings.map((x: any) => houseKey(x)).filter(Boolean));
-  const permanentShown = PERMANENT.filter((x) => !dbHouseKeys.has(houseKey(x)));
-  const allCards = dedupeWeddings([...dbWeddings, ...permanentShown]);
+  const allCards = dbWeddings;
 
   function openWedding(x: any) {
     setViewed(x);
-    if (!x.permanent) selectWedding(String(x.id));
+    selectWedding(String(x.id));
     setTimeout(() => document.getElementById("wedding-details")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   }
-  function prefillFrom(x: any) {
-    setNewWedding({
-      groom_name: x.groom_name, bride_name: x.bride_name,
-      starts_at: mogadishuInputValue(x.starts_at),
-      venue: x.venue || "", location_text: x.location_text || "",
-      design_style: x.design_style || "", design_photo_url: x.design_photo_url || "",
-      route_explanation: x.route_explanation || "",
-      amount: String((x.amount_per_person_cents || 2000) / 100),
-      people: String(x.number_of_people || 100),
-      guest_limit: String(x.guest_limit || ""),
-    });
-    setFormOpen(true);
-    setMsg(`Details for ${x.bride_name} & ${x.groom_name} filled in below — check them, then Create wedding to manage guests.`);
-    setTimeout(() => document.getElementById("new-wedding-form")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
-  }
-  const viewedDetail = viewed?.permanent ? viewed : (w && viewed && w.id === viewed.id ? w : viewed);
+  const viewedDetail = w && viewed && w.id === viewed.id ? w : viewed;
   const vd = viewedDetail;
   const vdTotals = vd ? (() => { const sub = (vd.amount_per_person_cents || 0) * (vd.number_of_people || 0); return { sub, fee: Math.round(sub * 0.1), total: sub + Math.round(sub * 0.1) }; })() : null;
 
   return (
     <main className="wrap">
       <section className="page-head"><p className="eyebrow">Admin</p><h1>Your <em>weddings</em></h1>
-      <p className="muted">{session.user?.email} · each wedding managed separately</p>
+      <p className="muted">{auth.email} · each wedding managed separately</p>
       <p>
         <a className="btn btn-ghost btn-small" href="/door">Door page</a>{" "}
         <a className="btn btn-ghost btn-small" href="/payments">Payments page — who is waiting</a>{" "}
-        <button className="btn btn-ghost btn-small" onClick={signOut} disabled={busy.signout}>{busy.signout ? "Signing out…" : "Sign out"}</button>
+        <button className="btn btn-ghost btn-small" onClick={() => void auth.signOut()} disabled={auth.signingOut}>{auth.signingOut ? "Signing out…" : "Sign out"}</button>
       </p></section>
       {msg && <p className="admin-msg" role="status">{msg}</p>}
 
@@ -670,7 +619,7 @@ export default function AdminPage() {
                 <b>{x.bride_name} &amp; {x.groom_name}</b>
                 <span className="muted">{fmtDT(x.starts_at)}</span>
                 <span className="muted">{x.venue}</span>
-                <span>{x.permanent ? "No invitations yet · Tap to see details" : counts[x.id] == null ? "Loading invitations…" : counts[x.id] === 0 ? "No invitations yet" : `${counts[x.id]} invitation${counts[x.id] === 1 ? "" : "s"}`}{selected === String(x.id) ? " · ✓ Selected" : ""}</span>
+                <span>{counts[x.id] == null ? "Loading invitations…" : counts[x.id] === 0 ? "No invitations yet" : `${counts[x.id]} invitation${counts[x.id] === 1 ? "" : "s"}`}{selected === String(x.id) ? " · ✓ Selected" : ""}</span>
               </div>
             </article>
           ))}
@@ -699,12 +648,9 @@ export default function AdminPage() {
             <tr><td>Edit-lock</td><td>{fmtDT(vd.edit_lock_at)}</td></tr>
             <tr><td>Get paid money</td><td>{vd.payment_open ? "Open" : "Secure / hidden until you unlock"}</td></tr>
             <tr><td>Invitations / claimed / checked in / paid</td>
-              <td>{vd.permanent ? "Fill the form below to create this wedding and start inviting guests" : `${stats.made} / ${stats.claimed} / ${stats.checkedIn} / ${stats.paid}`}</td></tr>
+              <td>{`${stats.made} / ${stats.claimed} / ${stats.checkedIn} / ${stats.paid}`}</td></tr>
           </tbody></table>
-          {vd.permanent ? (
-            <p className="center"><button className="btn" onClick={() => prefillFrom(vd)}>Fill form to create this wedding</button></p>
-          ) : (
-            <>
+          <>
             <p className="muted center">Add invitations below — then every guest&apos;s link, photo and two private scans appear in <b>Invitations made</b>, ready for WhatsApp.</p>
             {String(vd.id) === selected && (
               <p className="center">
@@ -713,8 +659,7 @@ export default function AdminPage() {
                 </button>
               </p>
             )}
-            </>
-          )}
+          </>
         </section>
       )}
 
@@ -722,9 +667,8 @@ export default function AdminPage() {
         <section className="card center">
           <h3>No weddings yet — create your first wedding</h3>
           <p className="muted">
-            The weddings on the homepage are our display designs, always there to show couples what their
-            invitation can look like. Real guest management starts here: create a wedding below, then add
-            invitations, see your guest list, and send each guest their photo invitation on WhatsApp.
+            Create a wedding below, then add invitations, see your guest list, and send each
+            guest their photo invitation on WhatsApp. Payment secure — no one leaves until paid.
           </p>
         </section>
       )}
@@ -983,9 +927,9 @@ export default function AdminPage() {
                         onClick={() => {
                           if (!window.confirm("Reset this payment request? The guest can submit again.")) return;
                           withBusy(`payout-reset-${p.id}`, async () => {
-                            const res = await fetchJson(`/api/admin/payouts/${p.id}`, {
+                            const res = await auth.adminFetch(`/api/admin/payouts/${p.id}`, {
                               method: "DELETE",
-                              headers: authHeaders(),
+                              headers: { "Content-Type": "application/json" },
                               body: JSON.stringify({ confirm_reset: true }),
                             }, "Payment request was NOT reset. Please try again.");
                             if (!res.ok || res.data.ok !== true) setMsg(res.error || "Payment request was NOT reset. Please try again.");
@@ -1154,7 +1098,7 @@ export default function AdminPage() {
               if (!window.confirm(`Delete the wedding ${w.bride_name} & ${w.groom_name}? Only a wedding with no invitations, no payment requests and no saved history can be deleted.`)) return;
               await withBusy("delete-wedding", async () => {
                 const forId = selected;
-                const res = await fetchJson(`/api/weddings/${forId}`, { method: "DELETE", headers: authHeaders() }, "Wedding was NOT deleted. Please try again.");
+                const res = await auth.adminFetch(`/api/weddings/${forId}`, { method: "DELETE" }, "Wedding was NOT deleted. Please try again.");
                 if (!res.ok || res.data.ok !== true) setMsg(res.error || "Wedding was NOT deleted. Please try again.");
                 else {
                   setMsg("Wedding deleted.");
@@ -1215,7 +1159,7 @@ export default function AdminPage() {
             <button className="btn btn-ghost btn-small" disabled={busy[`order-${o.id}-delete`]} onClick={() => {
               if (!window.confirm("Delete this order?")) return;
               withBusy(`order-${o.id}-delete`, async () => {
-                const res = await fetchJson(`/api/admin/orders/${o.id}/apply`, { method: "DELETE", headers: authHeaders() }, "Order was NOT deleted. Please try again.");
+                const res = await auth.adminFetch(`/api/admin/orders/${o.id}/apply`, { method: "DELETE" }, "Order was NOT deleted. Please try again.");
                 if (!res.ok || res.data.ok !== true) setMsg(res.error || "Order was NOT deleted. Please try again.");
                 else { setMsg("Order deleted."); loadOrders(); }
               });

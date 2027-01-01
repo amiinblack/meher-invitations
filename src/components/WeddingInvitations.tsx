@@ -1,16 +1,16 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArchArtwork, Icon, type ArtVariant } from "./Artwork";
 import { ModalShell } from "./Modal";
 import {
-  PERMANENT_WEDDINGS, mergeWeddings, weddingPhoto,
+  dedupeWeddings, weddingPhoto,
   fmtDateSafe, safeTime, daysToGo,
 } from "@/lib/wedding-shared";
-import { fetchJson } from "@/lib/http";
+import { useAuth } from "./AuthProvider";
+import { SITE_NAME } from "@/lib/brand";
 
 export type Wedding = any;
-export { PERMANENT_WEDDINGS };
 
 export function fmtDate(iso: string) {
   return fmtDateSafe(iso);
@@ -36,35 +36,47 @@ export function mapsHref(w: Wedding) {
   return `https://www.google.com/maps/dir/?api=1&destination=${dest}`;
 }
 
-/** Weddings from the API merged with the four house weddings, de-duplicated
- *  by couple names. On any failure the house four still show — never a crash,
- *  never a photo swap. */
+/**
+ * Weddings from the gated API — fetched ONLY after the server has
+ * verified admin (§9.4/§9.8). Public/guest/checking viewers never
+ * trigger a weddings request, and the permanent four arrive from the
+ * server like every other wedding (no client merge fallback, C5).
+ * Signing out clears the list immediately.
+ */
 export function useWeddings() {
+  const auth = useAuth();
+  const isAdmin = auth.status === "admin";
   const [weddings, setWeddings] = useState<Wedding[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
-  const [now] = useState(Date.now()); // static: days-to-go only; live countdown ticks locally
+  const [now] = useState(Date.now()); // static: days-to-go only
 
   useEffect(() => {
+    if (!isAdmin) {
+      setWeddings([]);
+      setLoaded(false);
+      setError("");
+      return;
+    }
     let cancelled = false;
     (async () => {
-      try {
-        const res = await fetchJson("/api/weddings", undefined, "Could not load invitations. Please refresh.");
-        if (cancelled) return;
-        if (!res.ok || !Array.isArray(res.data.weddings)) setError("Could not load invitations. Please refresh.");
-        else setWeddings(res.data.weddings);
-      } catch {
-        if (!cancelled) setError("Could not load invitations. Please refresh.");
-      } finally {
-        if (!cancelled) setLoaded(true);
+      const res = await auth.adminFetch(
+        "/api/weddings", undefined, "Could not load invitations. Please refresh."
+      );
+      if (cancelled) return;
+      if (!res.ok || !Array.isArray(res.data.weddings)) {
+        setError("Could not load invitations. Please refresh.");
+      } else {
+        setError("");
+        setWeddings(dedupeWeddings(res.data.weddings));
       }
+      setLoaded(true);
     })();
     return () => { cancelled = true; };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdmin]);
 
-  const allWeddings = useMemo(() => mergeWeddings(weddings), [weddings]);
-
-  return { allWeddings, loaded, error, now };
+  return { allWeddings: weddings, loaded, error, now };
 }
 
 /** Final-shape skeleton cards while weddings load — never blank, never a jump. */
@@ -97,7 +109,7 @@ export function WeddingCards({ weddings, now }: { weddings: Wedding[]; now: numb
           <article className="wedding-card clickable" key={w.id} onClick={() => setDetailFor(w)} role="button" tabIndex={0} aria-label={`See wedding details for ${w.bride_name} and ${w.groom_name}`} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetailFor(w); } }}>
             <div className="wc-art">
               {weddingPhoto(w) ? (
-                <img loading="lazy" decoding="async" src={weddingPhoto(w) as string} alt="Invitation design" />
+                <img loading="lazy" decoding="async" src={weddingPhoto(w) as string} alt={`${w.bride_name} and ${w.groom_name} invitation design`} />
               ) : (
                 <ArchArtwork variant={variantFor(w)} />
               )}
@@ -150,7 +162,7 @@ export function WeddingCards({ weddings, now }: { weddings: Wedding[]; now: numb
               <img loading="lazy" decoding="async" className="modal-photo" src={weddingPhoto(detailFor) as string} alt={`${detailFor.bride_name} and ${detailFor.groom_name}`} />
             )}
             <div className="modal-body">
-              <p className="eyebrow">Meher &amp; Wedding</p>
+              <p className="eyebrow">{SITE_NAME}</p>
               <h3>{detailFor.bride_name} &amp; {detailFor.groom_name}</h3>
               <p><b>Date &amp; time:</b> {fmtDate(detailFor.starts_at)}</p>
               {safeTime(detailFor.starts_at) !== null && (
@@ -192,6 +204,7 @@ export function WeddingCards({ weddings, now }: { weddings: Wedding[]; now: numb
 /** "Have a link or code?" finder. variant "band" = dark homepage band, "small" = light card. */
 export function InvitationFinder({ variant = "small" }: { variant?: "band" | "small" }) {
   const router = useRouter();
+  const inputId = useId();
   const [code, setCode] = useState("");
   const [codeMsg, setCodeMsg] = useState("");
   const [finding, setFinding] = useState(false);
@@ -219,7 +232,9 @@ export function InvitationFinder({ variant = "small" }: { variant?: "band" | "sm
           </p>
         </div>
         <form className="code-form" onSubmit={findInvitation}>
+          <label className="visually-hidden" htmlFor={inputId}>Invitation link or code</label>
           <input
+            id={inputId}
             value={code}
             onChange={(e) => setCode(e.target.value)}
             placeholder="Paste your link or type your code"
@@ -237,7 +252,9 @@ export function InvitationFinder({ variant = "small" }: { variant?: "band" | "sm
       <h3>Have a link or code?</h3>
       <p className="muted">Paste the link we sent you, or type your code.</p>
       <form className="finder-form" onSubmit={findInvitation}>
+        <label className="visually-hidden" htmlFor={inputId}>Invitation link or code</label>
         <input
+          id={inputId}
           value={code}
           onChange={(e) => setCode(e.target.value)}
           placeholder="Paste your link or type your code"

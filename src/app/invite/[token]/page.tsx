@@ -4,6 +4,7 @@ import QRCode from "qrcode";
 import { downloadInvitationPhoto, shareInvitationPhoto, INSET_ERROR_LINE } from "@/lib/invitation-photo";
 import { weddingPhoto, couplePhoto, fmtDateSafe, safeTime } from "@/lib/wedding-shared";
 import { fetchJson } from "@/lib/http";
+import { SITE_NAME } from "@/lib/brand";
 
 /**
  * Keyed by token: opening a different invitation link remounts the
@@ -43,7 +44,11 @@ function InvitePageInner({ token }: { token: string }) {
         // Keep an already-loaded invitation on screen through a
         // transient failure; only a first load shows the error page.
         setData((prev: any) => {
-          if (!prev) setError(res.error || "Invitation not found");
+          if (!prev) {
+            setError(res.status === 404
+              ? "Invitation not found. Please open the personal link we sent you, or check the code and try again."
+              : res.error || "Could not load your invitation. Please refresh.");
+          }
           return prev;
         });
         return null;
@@ -88,10 +93,11 @@ function InvitePageInner({ token }: { token: string }) {
     return () => { cancelled = true; };
   }, [token]);
 
-  if (error) return <main className="wrap center"><h1>Invitation</h1><p className="error">{error}</p></main>;
+  if (error) return <main className="wrap center"><section className="page-head"><h1>Invitation</h1><p className="muted" role="alert">{error}</p></section></main>;
   if (!data) return (
     <main className="wrap" aria-label="Loading your invitation" aria-busy="true">
       <section className="page-head">
+        <h1 className="visually-hidden">Your invitation</h1>
         <div className="skeleton skeleton-line" style={{ width: "55%", margin: "0 auto 14px" }} />
         <div className="skeleton skeleton-line" style={{ width: "75%", height: 34, margin: "0 auto" }} />
       </section>
@@ -240,7 +246,7 @@ function InvitePageInner({ token }: { token: string }) {
       const result = await shareInvitationPhoto({
         ...photoOpts(() => { insetFailed = true; }),
         text,
-        title: `${wedding.groom_name} & ${wedding.bride_name} — Meher Invitation`,
+        title: `${wedding.groom_name} & ${wedding.bride_name} — ${SITE_NAME} Invitation`,
         whatsappUrl: `https://wa.me/?text=${encodeURIComponent(text)}`,
       });
       if (insetFailed) setMsg(INSET_ERROR_LINE);
@@ -257,7 +263,7 @@ function InvitePageInner({ token }: { token: string }) {
   return (
     <main className="wrap">
       <section className="page-head">
-        <p className="eyebrow">Meher &amp; Wedding Invitation</p>
+        <p className="eyebrow">{SITE_NAME} Invitation</p>
         <h1>{wedding.groom_name} <em>&amp;</em> {wedding.bride_name}</h1>
         <p className="muted">{wedding.message}</p>
         {msg && <p className="admin-msg" role="status">{msg}</p>}
@@ -267,7 +273,7 @@ function InvitePageInner({ token }: { token: string }) {
       <div className="card invite-card">
         {weddingPhoto(wedding) ? (
           <div className="invite-photo-wrap">
-            <img loading="lazy" decoding="async" className="design-photo" src={weddingPhoto(wedding) as string} alt="Invitation design" />
+            <img loading="lazy" decoding="async" className="design-photo" src={weddingPhoto(wedding) as string} alt={`${wedding.bride_name} and ${wedding.groom_name} invitation design`} />
             {couplePhoto(wedding) && (
               <img loading="lazy" decoding="async"
                 className="couple-inset"
@@ -338,12 +344,12 @@ function InvitePageInner({ token }: { token: string }) {
           {!guest.claimed && (guest.name || guest.phone) && (
             <p className="muted">The organizer already saved your {guest.name && guest.phone ? "name and number" : guest.name ? "name" : "number"} below. Check it, add your photo if you like, then tap Save.</p>
           )}
-          <label>Your name</label>
-          <input required value={name} readOnly={!guest.claimed && !!guest.name} onChange={(e) => setName(e.target.value)} placeholder="Dear your name" />
-          <label>Your phone</label>
-          <input required value={phone} readOnly={!guest.claimed && !!guest.phone} onChange={(e) => setPhone(e.target.value)} placeholder="+252 61 000 0000" />
-          <label>Your photo (optional)</label>
-          <input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading}
+          <label htmlFor="guest-name">Your name</label>
+          <input id="guest-name" autoComplete="name" required value={name} readOnly={!guest.claimed && !!guest.name} onChange={(e) => setName(e.target.value)} placeholder="Dear your name" />
+          <label htmlFor="guest-phone">Your phone</label>
+          <input id="guest-phone" autoComplete="tel" inputMode="tel" required value={phone} readOnly={!guest.claimed && !!guest.phone} onChange={(e) => setPhone(e.target.value)} placeholder="+252 61 000 0000" />
+          <label htmlFor="guest-photo">Your photo (optional)</label>
+          <input id="guest-photo" type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading}
                  onChange={(e) => e.target.files?.[0] && uploadGuestPhoto(e.target.files[0])} />
           {uploading && <p className="muted" role="status">Uploading your photo…</p>}
           {formMsg && <p className="error" role="alert">{formMsg}</p>}
@@ -367,12 +373,12 @@ function InvitePageInner({ token }: { token: string }) {
         ) : wedding.payment_open ? (
           <form onSubmit={submitPayout}>
             {wedding.amount_cents != null && <p>Amount: <b>${(wedding.amount_cents / 100).toLocaleString()}</b></p>}
-            <label>Phone number</label>
-            <input required value={pay.phone || ""} onChange={(e) => setPay({ ...pay, phone: e.target.value })} placeholder="+252 61 000 0000" />
-            <label>Phone holder name</label>
-            <input required value={pay.holder_name || ""} onChange={(e) => setPay({ ...pay, holder_name: e.target.value })} />
-            <label>Payment type</label>
-            <select value={pay.payment_type} onChange={(e) => setPay({ ...pay, payment_type: e.target.value })}>
+            <label htmlFor="pay-phone">Phone number</label>
+            <input id="pay-phone" autoComplete="tel" inputMode="tel" required value={pay.phone || ""} onChange={(e) => setPay({ ...pay, phone: e.target.value })} placeholder="+252 61 000 0000" />
+            <label htmlFor="pay-holder">Phone holder name</label>
+            <input id="pay-holder" autoComplete="name" required value={pay.holder_name || ""} onChange={(e) => setPay({ ...pay, holder_name: e.target.value })} />
+            <label htmlFor="pay-type">Payment type</label>
+            <select id="pay-type" value={pay.payment_type} onChange={(e) => setPay({ ...pay, payment_type: e.target.value })}>
               <option>EVC Plus</option><option>eDahab</option><option>Jeeb</option>
             </select>
             <p className="center"><button className={`btn${requesting ? " btn-spinner" : ""}`} disabled={requesting}>{requesting ? "Sending request…" : "Request payment"}</button></p>

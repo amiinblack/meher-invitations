@@ -1,9 +1,9 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { browserClient } from "@/lib/supabase";
+import { useAuth } from "@/components/AuthProvider";
+import GateCard, { GateCardSkeleton } from "@/components/GateCard";
 import { Icon } from "@/components/Artwork";
 import { dedupeWeddings, fmtDateSafe, safeTime } from "@/lib/wedding-shared";
-import { fetchJson } from "@/lib/http";
 
 const FIVE_MINUTES = 5 * 60;
 
@@ -52,8 +52,9 @@ function useNowTick(active: boolean) {
  * then mark them paid here. No one leaves until paid.
  */
 export default function PaymentsPage() {
-  const [session, setSession] = useState<any>(null);
-  const [authLoaded, setAuthLoaded] = useState(false);
+  const auth = useAuth();
+  const isAdmin = auth.status === "admin";
+  const checking = auth.status === "checking" || auth.status === "verifying";
   const [weddings, setWeddings] = useState<any[]>([]);
   const [selected, setSelected] = useState<string>("all");
   const [payouts, setPayouts] = useState<any[]>([]);
@@ -63,7 +64,6 @@ export default function PaymentsPage() {
   const [loadedOk, setLoadedOk] = useState(false);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<Filter>("waiting");
-  const [signingIn, setSigningIn] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const payoutsSeq = useRef(0);
   const selectedRef = useRef("all");
@@ -71,30 +71,20 @@ export default function PaymentsPage() {
   const [busyId, setBusyId] = useState<string>("");
   const [msg, setMsg] = useState("");
   const [copiedId, setCopiedId] = useState<string>("");
-  const sessionRef = useRef<any>(null);
-  sessionRef.current = session;
 
-  // Same Google sign-in pattern as Admin/Door.
-  const [authError, setAuthError] = useState("");
-  useEffect(() => {
-    const supabase = browserClient();
-    if (!supabase) { setAuthError("Sign-in is not available right now. Please refresh and try again."); setAuthLoaded(true); return; }
-    supabase.auth.getSession()
-      .then(({ data }) => { setSession(data.session); setAuthLoaded(true); })
-      .catch(() => { setAuthError("Could not check sign-in. Please refresh and try again."); setAuthLoaded(true); });
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => { setSession(s); setAuthLoaded(true); });
-    return () => sub.subscription.unsubscribe();
-  }, []);
 
   // Timers tick inside each payout card / summary only — the page
   // itself never re-renders every second.
 
   // Wedding selector: real weddings from the API (house four are seeded there).
   useEffect(() => {
-    if (!session) return;
+    if (!isAdmin) {
+      setWeddings([]); setPayouts([]); setLoaded(false); setLoadedOk(false);
+      return;
+    }
     (async () => {
       try {
-        const res = await fetchJson("/api/weddings", undefined, "Could not load weddings. Please refresh.");
+        const res = await auth.adminFetch("/api/weddings", undefined, "Could not load weddings. Please refresh.");
         if (!res.ok || !Array.isArray(res.data.weddings)) { setError("Could not load weddings. Please refresh."); return; }
         const list = dedupeWeddings(res.data.weddings);
         setWeddings(list);
@@ -112,18 +102,15 @@ export default function PaymentsPage() {
         setError("Could not load weddings. Please refresh.");
       }
     })();
-  }, [session]);
+  }, [isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadPayouts = useCallback(async () => {
-    const s = sessionRef.current;
-    if (!s) return;
+    if (!isAdmin) return;
     const forSelected = selected;
     const seq = ++payoutsSeq.current;
     try {
       const qs = forSelected !== "all" ? `?wedding_id=${encodeURIComponent(forSelected)}` : "";
-      const res = await fetchJson(`/api/admin/payouts${qs}`, {
-        headers: { Authorization: `Bearer ${s.access_token}` },
-      }, "Could not load payments. Please try again.");
+      const res = await auth.adminFetch(`/api/admin/payouts${qs}`, undefined, "Could not load payments. Please try again.");
       // Wedding switched (or a newer load started): this answer is stale.
       if (seq !== payoutsSeq.current || selectedRef.current !== forSelected) return;
       if (!res.ok || !Array.isArray(res.data.payouts)) {
@@ -142,44 +129,18 @@ export default function PaymentsPage() {
     } finally {
       if (seq === payoutsSeq.current && selectedRef.current === forSelected) setLoaded(true);
     }
-  }, [selected]);
+  }, [selected, isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Load now, then auto-refresh every 15 seconds.
+  // Load now, then auto-refresh every 15 seconds. adminFetch always
+  // uses the freshest token, so a silent refresh never leaves this
+  // interval sending a stale one (§9.2/C10).
   useEffect(() => {
-    if (!session) return;
+    if (!isAdmin) return;
     loadPayouts();
     const t = setInterval(loadPayouts, 15000);
     return () => clearInterval(t);
-  }, [session, loadPayouts]);
+  }, [isAdmin, loadPayouts]);
 
-  async function signIn() {
-    if (signingIn) return;
-    setSigningIn(true);
-    const supabase = browserClient();
-    if (!supabase) { setAuthError("Sign-in is not available right now. Please refresh and try again."); setSigningIn(false); return; }
-    // Same redirect as Admin (the one approved in Supabase). After sign-in you
-    // land in Admin; tap Payments above to come back here, still signed in.
-    try {
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: "google",
-        options: { redirectTo: `${window.location.origin}/admin` },
-      });
-      if (error) { setAuthError("Could not open Google sign-in. Please try again."); setSigningIn(false); }
-    } catch {
-      setAuthError("Could not open Google sign-in. Please try again.");
-      setSigningIn(false);
-    }
-  }
-
-  async function signOut() {
-    const supabase = browserClient();
-    try { await supabase?.auth.signOut(); } catch { /* still leave cleanly */ }
-    setSession(null);
-    setPayouts([]);
-    setLoaded(false);
-    setLoadedOk(false);
-    window.location.href = "/";
-  }
 
   function stateOf(p: any, at: number = Date.now()) { return payoutState(p, at); }
 
@@ -209,12 +170,9 @@ export default function PaymentsPage() {
     if (busyId) return;
     setBusyId(p.id);
     try {
-      const res = await fetchJson(`/api/admin/payouts/${p.id}`, {
+      const res = await auth.adminFetch(`/api/admin/payouts/${p.id}`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session?.access_token || ""}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ paid }),
       }, "Not saved — please try again.");
       const d = res.data;
@@ -263,25 +221,20 @@ export default function PaymentsPage() {
         </p>
       </section>
 
-      {!authLoaded && <p className="center muted">Loading…</p>}
+      {checking && !auth.checkError && (<div className="gate-wrap"><GateCardSkeleton /></div>)}
 
-      {authLoaded && !session && (
-        <section className="card center">
-          <h3>Sign in to see payments</h3>
-          <p className="muted">
-            Sign in with Google. Only approved admin emails can see payment requests.
-            After sign-in you land in Admin — tap <b>Payments</b> above to come back here.
-          </p>
-          {authError && <p className="error" role="alert">{authError}</p>}
-          <p><button className="btn" onClick={signIn} disabled={signingIn}>{signingIn ? "Opening Google…" : "Sign in with Google"}</button></p>
-        </section>
+      {(!checking || auth.checkError) && !isAdmin && (
+        <div className="gate-wrap">
+          <GateCard returnTo="/payments" heading="Sign in to see payments"
+            line="Sign in with Google. Only approved admin emails can see payment requests." />
+        </div>
       )}
 
-      {authLoaded && session && (
+      {isAdmin && (
         <>
           <p className="center muted">
-            {session.user?.email}{" "}
-            <button className="btn btn-ghost btn-small" onClick={signOut}>Sign out</button>
+            {auth.email}{" "}
+            <button className="btn btn-ghost btn-small" onClick={() => void auth.signOut()} disabled={auth.signingOut}>{auth.signingOut ? "Signing out…" : "Sign out"}</button>
           </p>
           {msg && <p className="admin-msg" role="status">{msg}</p>}
           {error && <p className="error center" role="alert">{error}</p>}

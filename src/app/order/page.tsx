@@ -100,40 +100,40 @@ export default function OrderPage() {
       </section>
       <form className="card" onSubmit={submit}>
         <div className="grid2">
-          <div><label>Groom name</label><input required value={form.groom_name || ""} onChange={set("groom_name")} /></div>
-          <div><label>Bride name</label><input required value={form.bride_name || ""} onChange={set("bride_name")} /></div>
+          <div><label htmlFor="order-groom">Groom name</label><input id="order-groom" autoComplete="name" required value={form.groom_name || ""} onChange={set("groom_name")} /></div>
+          <div><label htmlFor="order-bride">Bride name</label><input id="order-bride" autoComplete="name" required value={form.bride_name || ""} onChange={set("bride_name")} /></div>
         </div>
-        <label>Date &amp; time</label>
-        <input type="datetime-local" value={form.starts_at || ""} onChange={set("starts_at")} />
-        <label>Design</label>
-        <select value={form.design_style} onChange={set("design_style")}>
+        <label htmlFor="order-date">Date &amp; time</label>
+        <input id="order-date" type="datetime-local" value={form.starts_at || ""} onChange={set("starts_at")} />
+        <label htmlFor="order-design">Design</label>
+        <select id="order-design" value={form.design_style} onChange={set("design_style")}>
           {DESIGNS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
         </select>
-        <label>Or bring your own design photo</label>
-        <input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading}
+        <label htmlFor="order-design-photo">Or bring your own design photo</label>
+        <input id="order-design-photo" type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading}
                onChange={(e) => e.target.files?.[0] && uploadDesign(e.target.files[0])} />
         {uploading && <p className="muted" role="status">Uploading design photo…</p>}
         {designUrl && <img loading="lazy" decoding="async" className="design-photo order-design-preview" src={designUrl} alt="Your design" />}
-        <label>Hotel / hall</label>
-        <input value={form.hotel || ""} onChange={set("hotel")} />
-        <label>Location (type it)</label>
-        <input value={form.location_text || ""} onChange={set("location_text")} placeholder="Road, area, city" />
+        <label htmlFor="order-hotel">Hotel / hall</label>
+        <input id="order-hotel" autoComplete="organization" value={form.hotel || ""} onChange={set("hotel")} />
+        <label htmlFor="order-location">Location (type it)</label>
+        <input id="order-location" autoComplete="street-address" value={form.location_text || ""} onChange={set("location_text")} placeholder="Road, area, city" />
         <p><button type="button" className="btn btn-ghost btn-small" onClick={fetchGps} disabled={gpsBusy}>{gpsBusy ? "Getting location…" : "Use my current location"}</button>
         {gps && <span className="muted"> GPS saved</span>}</p>
         <div className="grid2">
-          <div><label>Amount per person ($)</label><input type="number" min="0" step="0.01" value={form.amount} onChange={set("amount")} /></div>
-          <div><label>Number of people</label><input type="number" min="0" value={form.people} onChange={set("people")} /></div>
+          <div><label htmlFor="order-amount">Amount per person ($)</label><input id="order-amount" inputMode="decimal" type="number" min="0" step="0.01" value={form.amount} onChange={set("amount")} /></div>
+          <div><label htmlFor="order-people">Number of people</label><input id="order-people" inputMode="numeric" type="number" min="0" value={form.people} onChange={set("people")} /></div>
         </div>
         <div className="total-box">
           ${totals.subtotal.toLocaleString()} + 10% (${totals.fee.toLocaleString()})<br />
           Exact total you pay<br /><b>${totals.total.toLocaleString()}</b>
         </div>
         <div className="grid2">
-          <div><label>Your name</label><input value={form.contact_name || ""} onChange={set("contact_name")} /></div>
-          <div><label>Your phone</label><input value={form.contact_phone || ""} onChange={set("contact_phone")} placeholder="+252 61 000 0000" /></div>
+          <div><label htmlFor="order-contact-name">Your name</label><input id="order-contact-name" autoComplete="name" value={form.contact_name || ""} onChange={set("contact_name")} /></div>
+          <div><label htmlFor="order-contact-phone">Your phone</label><input id="order-contact-phone" autoComplete="tel" inputMode="tel" value={form.contact_phone || ""} onChange={set("contact_phone")} placeholder="+252 61 000 0000" /></div>
         </div>
-        <label>Message (short)</label>
-        <input value={form.message || ""} onChange={set("message")} />
+        <label htmlFor="order-message">Message (short)</label>
+        <input id="order-message" value={form.message || ""} onChange={set("message")} />
         <p className="center"><button className={`btn${busy ? " btn-spinner" : ""}`} disabled={busy || uploading}>{busy ? "Sending order…" : "Send order"}</button></p>
         {msg && <p className="center">{msg}</p>}
       </form>

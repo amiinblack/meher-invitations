@@ -1,24 +1,50 @@
-"use client";
-import { useEffect, useMemo, useState } from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
-import { ArchArtwork, QrArt, Icon, type ArtVariant } from "@/components/Artwork";
-import {
-  PERMANENT_WEDDINGS,
-  InvitationFinder,
-  WeddingCards,
-  WeddingCardsSkeleton,
-  fmtDate,
-  fmtShort,
-  useWeddings,
-  variantFor,
-} from "@/components/WeddingInvitations";
-import { weddingPhoto, safeTime } from "@/lib/wedding-shared";
+import { ArchArtwork, QrArt, Icon } from "@/components/Artwork";
+import { InvitationFinder } from "@/components/WeddingInvitations";
+import GateCard from "@/components/GateCard";
+import AdminWeddingsSection from "@/components/AdminWeddingsSection";
+import { SITE_NAME, SITE_TAGLINE, siteOrigin } from "@/lib/brand";
 
-const DESIGNS: { key: string; name: string; variant: ArtVariant; photo: string; blurb: string }[] = [
-  { key: "maroon", photo: "/designs/design-1-nafisa-sultan.webp", name: "Maroon", variant: "maroon", blurb: "Deep maroon, cream arch and gold — the classic meher look." },
-  { key: "ivory-gold", photo: "/designs/design-2-hodan-ahmed.webp", name: "Ivory Gold", variant: "ivory", blurb: "Soft ivory with gold roses, light and elegant." },
-  { key: "blush-rose", photo: "/designs/design-3-fadumo-yusuf.webp", name: "Blush Rose", variant: "blush", blurb: "Blush pink roses for a gentle, romantic invitation." },
-  { key: "midnight", photo: "/designs/design-4-amina-khalid.webp", name: "Midnight", variant: "midnight", blurb: "Midnight blue and gold, calm and premium." },
+/**
+ * Homepage = public gate + SEO marketing (§9.4), server-rendered so
+ * crawlers and no-JS visitors see the full public page. The auth card
+ * and (admin-only) Weddings Coming Up are client islands; no wedding
+ * data is in this page, its HTML, or any request it makes before the
+ * server verifies admin. Signed-in admin sees this exact marketing
+ * page plus the admin card and weddings (§9.5) — no cloaking.
+ */
+const DESCRIPTION =
+  `${SITE_NAME} gives every meher guest a personal invitation with two scans: welcomed by name at the door, and paid their sooryo secure. No one leaves until paid.`;
+
+export const metadata: Metadata = {
+  title: {
+    absolute: `${SITE_NAME} — Somali Meher Wedding Invitations | Door Check-In & Guest Sooryo`,
+  },
+  description: DESCRIPTION,
+  alternates: { canonical: "/" },
+  openGraph: {
+    title: `${SITE_NAME} — Somali Meher Wedding Invitations | Door Check-In & Guest Sooryo`,
+    description: DESCRIPTION,
+    url: "/",
+    siteName: SITE_NAME,
+    type: "website",
+    locale: "en_US",
+    images: [{ url: "/og.png", width: 1200, height: 630, alt: `${SITE_NAME} — ${SITE_TAGLINE}` }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: `${SITE_NAME} — Somali Meher Wedding Invitations`,
+    description: DESCRIPTION,
+    images: [{ url: "/og.png", width: 1200, height: 630, alt: `${SITE_NAME} — ${SITE_TAGLINE}` }],
+  },
+};
+
+const DESIGNS = [
+  { key: "maroon", photo: "/designs/design-maroon.webp", name: "Maroon", blurb: "Deep maroon, cream arch and gold — the classic meher look." },
+  { key: "ivory-gold", photo: "/designs/design-ivory-gold.webp", name: "Ivory Gold", blurb: "Soft ivory with gold roses, light and elegant." },
+  { key: "blush-rose", photo: "/designs/design-blush-rose.webp", name: "Blush Rose", blurb: "Blush pink roses for a gentle, romantic invitation." },
+  { key: "midnight", photo: "/designs/design-midnight.webp", name: "Midnight", blurb: "Midnight blue and gold, calm and premium." },
 ];
 
 const JOURNEY = [
@@ -30,58 +56,82 @@ const JOURNEY = [
   { icon: "wallet", title: "Paid", text: "Your sooryo arrives in full, paid by us. Payment secure — no one leaves until paid." },
 ];
 
-/** Live countdown — ticks every second WITHOUT re-rendering the page. */
-function Countdown({ startsAt }: { startsAt?: string | null }) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
-  const diff = Math.max(0, (safeTime(startsAt) ?? now) - now);
-  const cd = {
-    days: Math.floor(diff / 864e5),
-    hours: Math.floor(diff / 36e5) % 24,
-    mins: Math.floor(diff / 6e4) % 60,
-    secs: Math.floor(diff / 1e3) % 60,
+/** Visible FAQ — structured data below mirrors this word-for-word (§9.9). */
+const FAQ = [
+  {
+    q: "How does a guest get their invitation?",
+    a: "Each guest receives one personal link with their name on the invitation photo. That link opens only their wedding — their door pass and their sooryo, safe in their hands.",
+  },
+  {
+    q: "How are guests paid their sooryo?",
+    a: "Payment secure. The family holds the money safely until we pay every guest ourselves on EVC Plus, eDahab or Jeeb. No one leaves until paid, and no one leaves with 2 people's money.",
+  },
+  {
+    q: "Do guests need to sign in?",
+    a: "No. Guests open their personal link — no account, no password. Only the admin signs in, with Google.",
+  },
+  {
+    q: `How do we order ${SITE_NAME} for our meher?`,
+    a: "Tap Order for your meher, choose a design or bring your own design photo, and tell us your names, hall and how many guests. We will contact you to arrange everything.",
+  },
+];
+
+function structuredData() {
+  const origin = siteOrigin();
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": `${origin}/#organization`,
+        name: SITE_NAME,
+        url: `${origin}/`,
+        logo: `${origin}/icon-512.png`,
+      },
+      {
+        "@type": "WebSite",
+        "@id": `${origin}/#website`,
+        name: SITE_NAME,
+        url: `${origin}/`,
+        publisher: { "@id": `${origin}/#organization` },
+      },
+      {
+        "@type": "Service",
+        "@id": `${origin}/#service`,
+        name: `${SITE_NAME} meher wedding invitations`,
+        serviceType: "Somali meher wedding invitation with door check-in and guest sooryo payment",
+        description:
+          "Every guest receives a personal photo invitation with two scans: welcomed by name at the door, and paid their sooryo secure. The family holds the money safely until we pay every guest ourselves. No one leaves until paid.",
+        provider: { "@id": `${origin}/#organization` },
+        areaServed: { "@type": "City", name: "Mogadishu, Somalia" },
+        url: `${origin}/order`,
+      },
+      {
+        "@type": "FAQPage",
+        "@id": `${origin}/#faq`,
+        mainEntity: FAQ.map((f) => ({
+          "@type": "Question",
+          name: f.q,
+          acceptedAnswer: { "@type": "Answer", text: f.a },
+        })),
+      },
+    ],
   };
-  return (
-    <div className="countdown" aria-label="Countdown to the wedding">
-      <div><b>{cd.days}</b>days</div>
-      <div><b>{cd.hours}</b>hours</div>
-      <div><b>{cd.mins}</b>mins</div>
-      <div><b>{cd.secs}</b>secs</div>
-    </div>
-  );
 }
 
 export default function Home() {
-  const { allWeddings, loaded, error, now } = useWeddings();
-
-  // Hero wedding is chosen ONCE after load and then locked by id — the
-  // photo/names never swap while the page is open or on the 1s tick.
-  // Until load finishes a skeleton holds the space (no wrong photo flash).
-  const [heroId, setHeroId] = useState<string>("");
-  useEffect(() => {
-    if (!loaded || heroId) return;
-    const t = Date.now();
-    const upcoming = allWeddings.find((w) => (safeTime(w.starts_at) ?? 0) > t);
-    const pick = upcoming || allWeddings[0] || PERMANENT_WEDDINGS[0];
-    if (pick?.id) setHeroId(String(pick.id));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded]);
-  const current = useMemo(
-    () => (heroId ? allWeddings.find((w) => String(w.id) === heroId) : undefined),
-    [allWeddings, heroId]
-  );
-
-
   return (
     <main>
-      {/* ================= HERO ================= */}
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData()) }}
+      />
+
+      {/* ================= HERO + ADMIN GATE ================= */}
       <section className="home-hero">
         <div className="wrap-wide hero-grid">
           <div className="hero-copy">
-            <p className="eyebrow">Digital Meher Invitations</p>
+            <p className="eyebrow">{SITE_NAME} · Digital Meher Invitations</p>
             <h1 className="hero-h1">
               <span className="line">One invitation.</span>
               <span className="line"><em>Two scans.</em></span>
@@ -102,68 +152,45 @@ export default function Home() {
               <span><Icon name="shield" size={18} /> Payment secure</span>
               <span><Icon name="heart" size={18} /> No one leaves until paid</span>
             </div>
-
-            {!current && (
-              <div className="current-wedding hero-skeleton" aria-hidden="true">
-                <div className="cw-names">&nbsp;</div>
-                <div className="cw-meta">Loading invitations…</div>
-              </div>
-            )}
-            {current && (
-              <div className="current-wedding">
-                <div className="cw-names">{current.groom_name} &amp; {current.bride_name}</div>
-                <div className="cw-meta">{fmtDate(current.starts_at)} · {current.venue}</div>
-                <Countdown startsAt={current.starts_at} />
-              </div>
-            )}
           </div>
 
-          <div className="hero-art">
-            <div className="arch-card">
-              {!current ? (
-                <div className="art hero-skeleton" aria-label="Loading invitation" />
-              ) : weddingPhoto(current) ? (
-                <img className="art" src={weddingPhoto(current) as string} alt="Invitation design" fetchPriority="high" decoding="async" />
-              ) : (
-                <ArchArtwork variant={variantFor(current)} className="art" />
-              )}
-              {current && (
+          <div className="hero-side">
+            <GateCard returnTo="/" showAdminCard />
+            <div className="hero-art">
+              <div className="arch-card">
+                <ArchArtwork variant="emerald" className="art" />
                 <div className="arch-fade">
-                  <div className="af-eyebrow">Meher &amp; Wedding Invitation</div>
-                  <div className="af-names">
-                    {`${current.bride_name} & ${current.groom_name}`}
-                  </div>
-                  <div className="af-meta">
-                    {`${fmtShort(current.starts_at)} · ${current.venue}`}
-                  </div>
+                  <div className="af-eyebrow">{SITE_NAME} Invitation</div>
+                  <div className="af-names">One invitation · Two scans</div>
+                  <div className="af-meta">Welcomed by name · Paid secure</div>
                 </div>
-              )}
-            </div>
-
-            <div className="float-badge badge-door">
-              <span className="fb-icon"><Icon name="check" size={20} /></span>
-              <span><b>Checked in</b><small>at the door</small></span>
-            </div>
-            <div className="float-badge badge-paid">
-              <span className="fb-icon"><Icon name="wallet" size={20} /></span>
-              <span><b>Sooryo · Paid</b><small>paid by us, in full</small></span>
-            </div>
-
-            <div className="qr-cards">
-              <div className="qr-card">
-                <QrArt seed={3} className="qr-art" />
-                <b>1 · Door</b>
-                <small>Entry check-in · illustration</small>
               </div>
-              <div className="qr-card">
-                <QrArt seed={7} className="qr-art" />
-                <b>2 · Get paid</b>
-                <small>Payment secure · illustration</small>
+
+              <div className="float-badge badge-door">
+                <span className="fb-icon"><Icon name="check" size={20} /></span>
+                <span><b>Checked in</b><small>at the door</small></span>
               </div>
+              <div className="float-badge badge-paid">
+                <span className="fb-icon"><Icon name="wallet" size={20} /></span>
+                <span><b>Sooryo · Paid</b><small>paid by us, in full</small></span>
+              </div>
+
+              <div className="qr-cards">
+                <div className="qr-card">
+                  <QrArt seed={3} className="qr-art" />
+                  <b>1 · Door</b>
+                  <small>Entry check-in · illustration</small>
+                </div>
+                <div className="qr-card">
+                  <QrArt seed={7} className="qr-art" />
+                  <b>2 · Get paid</b>
+                  <small>Payment secure · illustration</small>
+                </div>
+              </div>
+              <p className="hero-caption">
+                Made for you alone — your welcome at the door and your sooryo, safe in your hands.
+              </p>
             </div>
-            <p className="hero-caption">
-              Made for you alone — your welcome at the door and your sooryo, safe in your hands.
-            </p>
           </div>
         </div>
       </section>
@@ -175,31 +202,14 @@ export default function Home() {
         <span className="wallet-chip"><i /><b>Jeeb</b><span>Somnet</span></span>
       </div>
 
-      {/* ================= WEDDINGS COMING UP ================= */}
-      <section className="section" id="weddings">
-        <div className="wrap-wide">
-          <div className="center">
-            <p className="eyebrow center-eyebrow">Weddings Coming Up</p>
-            <h2 className="h2">Different weddings, <em>each one its own</em></h2>
-            <p className="lede">
-              Every wedding has its own guests, its own door and its own sooryo money. Your
-              invitation opens only your wedding — payment secure, no one leaves until paid, and
-              no one leaves with 2 people&apos;s money.
-            </p>
-          </div>
-
-          {error && <p className="error center" style={{ marginTop: 28 }}>{error}</p>}
-
-
-          {loaded ? <WeddingCards weddings={allWeddings} now={now} /> : <WeddingCardsSkeleton />}
-        </div>
-      </section>
+      {/* Admin only: Weddings Coming Up (renders/fetches nothing otherwise) */}
+      <AdminWeddingsSection />
 
       {/* ================= TWO SCANS ================= */}
       <section className="section section-pale" id="how-it-works">
         <div className="wrap-wide">
           <div className="center">
-            <p className="eyebrow center-eyebrow">Our Step Ahead</p>
+            <p className="eyebrow center-eyebrow">How It Works</p>
             <h2 className="h2">Two scans, <em>one invitation</em></h2>
             <p className="lede">
               Others only move money. Ours welcomes every guest by name and makes sure every
@@ -256,7 +266,7 @@ export default function Home() {
         </div>
       </section>
 
-      {/* ================= DESIGNS + CODE LOOKUP ================= */}
+      {/* ================= DESIGNS (styles only) ================= */}
       <section className="section section-pale" id="designs">
         <div className="wrap-wide">
           <div className="center">
@@ -271,7 +281,16 @@ export default function Home() {
           <div className="design-grid">
             {DESIGNS.map((d) => (
               <article className="design-card" key={d.key}>
-                <div className="design-arch"><img loading="lazy" decoding="async" src={d.photo} alt={`${d.name} invitation design`} /></div>
+                <div className="design-arch">
+                  <img
+                    loading="lazy"
+                    decoding="async"
+                    width={800}
+                    height={1000}
+                    src={d.photo}
+                    alt={`${d.name} meher invitation design`}
+                  />
+                </div>
                 <h3>{d.name}</h3>
                 <p>{d.blurb}</p>
                 <Link className="btn btn-ghost btn-small" href={`/order?design=${d.key}`}>
@@ -280,8 +299,6 @@ export default function Home() {
               </article>
             ))}
           </div>
-
-          <InvitationFinder variant="band" />
         </div>
       </section>
 
@@ -328,8 +345,33 @@ export default function Home() {
         </div>
       </section>
 
-      {/* ================= CTA ================= */}
+      {/* ================= INVITATION FINDER ================= */}
       <section className="section" style={{ paddingTop: 0 }}>
+        <div className="wrap-wide">
+          <InvitationFinder variant="band" />
+        </div>
+      </section>
+
+      {/* ================= FAQ ================= */}
+      <section className="section section-pale" id="faq">
+        <div className="wrap-wide">
+          <div className="center">
+            <p className="eyebrow center-eyebrow">Questions</p>
+            <h2 className="h2">Good to <em>know</em></h2>
+          </div>
+          <div className="faq-list">
+            {FAQ.map((f) => (
+              <details className="faq-item" key={f.q}>
+                <summary>{f.q}</summary>
+                <p>{f.a}</p>
+              </details>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ================= CTA ================= */}
+      <section className="section">
         <div className="wrap-wide">
           <div className="cta-band">
             <p className="eyebrow">Start Today</p>

@@ -398,3 +398,229 @@ User's words: *"Clicking is actually not smooth. It kind of looks like an old ki
 58. [ ] Modal = centred scale/fade on desktop, bottom sheet with grab handle on phone; backdrop/close/swipe dismiss; focus enters and returns to the tapped card.
 59. [ ] No layout shift: photos/thumbnails/insets load into reserved space and fade in; text does not move; countdown/timer tick changes only digits — hero photo and lists never swap or flicker on tick.
 60. [ ] Focus ring visible on all controls; `prefers-reduced-motion` disables scale/slide/shimmer movement with everything still usable; 44px+ tap targets, no mis-taps between row actions, no sideways scroll at 360px.
+
+---
+
+## 9. Casuumad: persistent admin sign-in, homepage gate, guest privacy, SEO (1 Jan 2027)
+
+User's words (voice fragments, 1 Jan 2027): *"admin to be signed as soon as he signs… whole time as he just signed"* · *"password of the site to be the homepage"* · *"[no one] should see the homepage except when he's going through his link"* · *"Continue that now and also build SEO things."* Later the same day: the website name is **"Casuumad"** (spelling confirmation pending).
+
+**Interpretation this spec builds to (parent-confirmed):** (1) Admin signs in with Google **once** and stays signed in the whole time — refresh, reopen, come back tomorrow: straight in, no repeated sign-in, until Admin deliberately signs out. (2) The homepage is the gate: the public and guests do **not** see the wedding list or homepage wedding content; the homepage shows the admin Google sign-in gate plus public marketing/SEO copy; a signed-in admin sees the full homepage including weddings. A guest's personal invite link bypasses the gate to **only their own invitation**. (3) Full SEO for the public pages. There is **no invented shared site password** — the existing Google admin sign-in is the password of the site. No email+password accounts anywhere.
+
+### 9.0 Brand: Casuumad (spelling pending — one-place change)
+
+- The website name is **Casuumad** everywhere a name appears: top-nav logo lockup, footer, page titles, metadata, Open Graph/Twitter, structured data, manifest, favicon alt/aria labels, error pages, invitation photo strip/arch text, WhatsApp caption if it names the site. **Spelling is pending user confirmation**, so the name must live in **one** shared constant (e.g. `SITE_NAME = "Casuumad"` in a client-safe brand module) that every surface imports — changing the spelling later is a one-line change plus regenerating the OG image/favicon if they carry the word. No hard-coded copies of the name scattered through pages.
+- Logo lockup: existing rings tile (deep emerald) + `Casuumad` (brand name line) + sub-line `Meher Invitation · Sooryo`. Footer: `© 2027 Casuumad · Mogadishu, Somalia` (year dynamic or current year — never a stale hard-coded year). Brand aria-label: `Casuumad home`.
+- Every occurrence of the old name "Meher & Wedding" in §§0–8 of this spec now reads **Casuumad**. The live domain stays `https://meher-invitations.vercel.app` until the user chooses a Casuumad domain — canonical/OG URLs use the real live domain (§9.9), never a guessed Casuumad domain.
+- English only still holds; "Casuumad" is a proper name, the one exception. The word "sample" still never appears. Benefit copy rules unchanged: **"Payment secure." · "No one leaves until paid." · "No one leaves with 2 people's money." · "The family holds the money safely until we pay the guests ourselves."** Never "payment locked", never claim instant/automatic payment (Admin pays guests manually, then marks Paid), never fake reviews/ratings/customer counts.
+
+### 9.1 What this section supersedes
+
+- §0 top nav "always … Invitation · Order · Door · Payments · Make invitations · Admin" → nav now depends on who is looking (§9.3). Admin links are never shown to the public or guests.
+- §1 "`/invitations` — Invitation page (public)" → `/invitations` wedding list is **admin-only** (§9.5). Public/guest see the gate + link finder, no wedding cards.
+- §5 checklist items 1, 5, 6, 29 and any earlier "public homepage shows weddings" behaviour → replaced by §9.12 checklist (items 61+). Everything else in §§0–8 stands: multi-wedding separation, one guest token = one wedding, door + Get paid scans, guest fills details once then locked, Get paid hidden until Admin opens it, manual payment + Mark paid, couple-photo inset, WhatsApp photo+link, persistence/honest counts, modern smooth feel (§8).
+
+### 9.2 Admin session: sign in once, stay signed in the whole time
+
+**One shared auth state for the whole site.** A single auth provider at the root owns the session; TopNav, Footer, homepage, `/admin`, `/door`, `/payments`, `/invitations` all read it. No page creates its own Supabase browser client or its own auth listener (see contradiction C2, §9.11). The browser client is a **singleton** with explicit options: session persisted in browser local storage (not session-only storage), automatic token refresh on, OAuth return detection on. Do not change the existing storage key — changing it would sign Admin out on deploy, the exact complaint being fixed.
+
+**Auth states (exact — every screen designs for all five):**
+
+| State | Meaning | What may render |
+|---|---|---|
+| `checking` | Stored session being read / verified | Marketing + skeletons only. **No** sign-in card flash, **no** wedding/admin data, **no** admin nav links. |
+| `signed-out` | No session | Public gate (§9.4). |
+| `verifying` | Google session exists, server admin check in flight | Same as `checking`. A Google session alone never unlocks anything. |
+| `admin` | Server confirmed approved admin email | Full homepage, full nav, Admin/Door/Payments/Invitations. |
+| `not-admin` | Signed in with a Google account that is not an approved admin | Gate + plain line (§9.6). Never wedding data. |
+
+Admin status is decided **by the server** (existing `ADMIN_EMAILS` allowlist via `requireAdmin`), never by a hard-coded email in the client bundle and never by a cached "is admin" flag in local storage. A small server check (e.g. `GET /api/admin/me` → `{ email }`, 401 signed out, 403 not admin, `Cache-Control: no-store`) is the clean way; reusing the gated weddings response is acceptable if the states above still hold. A local-storage hint may choose skeleton shape only — it must never render data before server verification.
+
+**Persistence behaviour (the heart of the user's ask):**
+
+- Sign in once → refresh Admin/Door/Payments/homepage: straight in, same wedding selected (§7.1 memory kept), **no sign-in card flash** (Admin today flashes it — C1), no re-typing, no Google prompt.
+- Close the tab/browser, reopen hours or days later on the same device/browser: still signed in, straight in. The app imposes **no idle timeout** and never signs Admin out by itself.
+- Token refresh happens silently in the background before expiry, including after the phone was asleep / tab in background: on return to the tab, a near-expiry token refreshes before the next admin action. `TOKEN_REFRESHED` updates the shared state so every page/API call uses the fresh token (Payments' 15-second auto-refresh must never keep using a stale token).
+- If an admin API call still returns 401 (token expired mid-action): refresh the session **once** and retry the call **once**, silently. Only if that fails show: `Your sign-in has ended. Sign in again to continue — nothing you saved is lost.` with a Sign in button. Never an infinite retry loop, never a silent failure, never losing typed form values or the on-screen list because of a refresh.
+- Sign-in returns Admin to **the page he started from**: homepage gate → `/`, Door → `/door`, Payments → `/payments`, Admin → `/admin` (keeping `#make-invitations` where practical), Invitations → `/invitations`. Today's Door/Payments sign-in dumping Admin into `/admin` with "tap Door above" copy is removed (C3). This requires each return URL to be in the Supabase Auth redirect allowlist — a launch-readiness check (§9.12), not something to assume.
+- After OAuth returns, the token/code is consumed and **cleaned from the address bar** (replace history entry) so it never sits in history, screenshots, or a copied link. Tokens never appear in logs, analytics, or page copy.
+- Multi-tab: signing in or out in one tab updates other open tabs without refresh. Sign-out in one tab clears admin data in the others too.
+- Honest limit (design around it, don't promise magic): if the browser's site data is cleared, a private/incognito window is closed, or Google/Supabase eventually ends the refresh session, Admin signs in again with one Google tap. Copy never promises "signed in forever"; the behaviour is simply: the site never asks again while the session lives.
+
+**Sign out truly ends it:**
+
+- Every admin surface keeps a visible **Sign out** (homepage admin card, Admin, Door, Payments, Invitations admin view).
+- Tap Sign out → busy label `Signing out…`, session ended with Supabase (current default global scope kept: it also ends the session on Admin's other devices — deliberate, so a lost phone can be cut off; the button copy stays plain `Sign out`), all in-memory admin data cleared (weddings, guests, payouts, orders, scans), then land on the public homepage gate.
+- After sign-out: refresh stays signed out; Back button does not resurrect admin data; `/admin`, `/door`, `/payments`, `/invitations` show the gate; the gated API returns 401 without a token. Remembered wedding-selection ids may stay (ids only, no names) so the next sign-in reopens the same wedding (§7.1) — they reveal nothing on their own.
+
+### 9.3 Navigation and footer: who sees what
+
+| Viewer | Top nav (one row, mobile included) | Footer |
+|---|---|---|
+| `checking` | Brand + neutral skeleton links (reserved width, no admin links, no Sign in flash) | Public footer |
+| Public / signed-out | **Casuumad** brand (→ `/`) · **Order** · **Sign in** (emerald pill, opens Google sign-in) | Brand + benefit line; Product: How it works (`/#how-it-works`), Designs (`/#designs`), Order for your meher; Admin: Admin sign in (`/` gate). No Invitation/Door/Payments/Make invitations links, no "Weddings coming up", no "Get paid" link. |
+| Not-admin Google account | Same as public, Sign in replaced by **Sign out** | Same as public |
+| Admin | Brand · Invitation · Order · Door · Payments · Make invitations · Admin (order and active-pill behaviour per §0/§8) | Full footer as today (Product / Pages / Admin columns), brand updated to Casuumad |
+| Guest on `/invite/<token>` (incl. not-found/error) | **Brand only, not a link** + small label `Your invitation`. No Order, no Sign in, no admin links, no homepage link. | Brand + `Payment secure — no one leaves until paid.` only. No links at all. |
+| Admin previewing a guest link | Guest nav above, plus a slim admin bar: `Signed in as [email] · Back to Admin · Sign out` | Guest footer |
+
+Rationale: a guest must never be one tap from the wedding list, other weddings, or admin screens; the brand on a guest page must not become a door into the homepage. If a guest manually types `/`, they get the public gate (§9.4) — marketing and sign-in only, no wedding data — which is safe by design.
+
+### 9.4 Homepage `/` — public / signed-out (the gate + SEO marketing)
+
+Server-rendered marketing (crawlers and no-JS visitors see the full public page; the auth card is the only client island). Sections top to bottom — only these:
+
+1. Public top nav (§9.3).
+2. **Hero:** eyebrow `CASUUMAD · DIGITAL MEHER INVITATIONS`; H1 `One invitation. Two scans. A calmer meher day.` (existing three-line treatment); paragraph: `Every guest receives a personal photo invitation with two scans — 1 · Door to be welcomed in by name and 2 · Get paid to receive their sooryo on EVC Plus, eDahab or Jeeb. We pay every guest ourselves: the family holds the money safely until we pay them, so no one leaves until paid — and no one leaves with 2 people's money.` CTAs: `Order for your meher` (→ `/order`), `See how it works` (→ `#how-it-works`). Trust row: `Your invitation, only for you` · `Payment secure` · `No one leaves until paid`.
+3. **Admin sign-in gate card** (right column on desktop beside hero copy; directly under hero copy on mobile, above the fold on a typical phone): rings mark, H2 `Admin sign in`, line `Sign in with Google to open your weddings, the door and payments. Only approved admin emails can enter.`, emerald button **`Sign in with Google`** (busy: `Opening Google…`, disabled, no double-tap), small muted line `Guests: open the personal link we sent you — you do not need to sign in.` **No password field, no email field, no "create account".** Card has a fixed minimum height so `checking` skeleton → gate → admin card (§9.5) never shifts the page (CLS, §8.7).
+4. Wallet chips: EVC Plus · eDahab · Jeeb (as today).
+5. **How it works** (`#how-it-works`): the two-scan section as today (door scan / get-paid scan cards, benefit copy only). Any QR artwork here is illustration only and labelled `illustration`, never a real guest scan.
+6. **Guest journey:** six steps as today (link → details → door → payment details → wait 5 minutes → paid), generic wording, no real guest/wedding named.
+7. **Designs** (`#designs`): the four permanent designs as **styles only** — Maroon, Ivory Gold, Blush Rose, Midnight — style name, blurb, design photo, `Order this design` (→ `/order?design=…`). No couple names, dates, venues or countdowns in text, alt text, or image file names (rename `design-1-nafisa-sultan.webp` etc. to style names, e.g. `design-maroon.webp` — C6). No "sample" word; never described as real customers or real weddings.
+8. **Payment secure** section as today, with the honest system stats (`2 scans on every invitation` · `1 sooryo per guest` · `5 min from request to paid` — the 5-minute rule of §4, not an "instant payment" claim).
+9. **Invitation finder band** (`#open-invitation`): `Have a link or code?` + paste-link/code input + `Find` (behaviour and errors per §1). This is the guest's way in from the homepage; it reveals nothing until a valid personal link/code is entered.
+10. **FAQ** (visible text, feeds structured data §9.9 — wording must match exactly):
+    - `How does a guest get their invitation?` → `Each guest receives one personal link with their name on the invitation photo. That link opens only their wedding — their door pass and their sooryo, safe in their hands.`
+    - `How are guests paid their sooryo?` → `Payment secure. The family holds the money safely until we pay every guest ourselves on EVC Plus, eDahab or Jeeb. No one leaves until paid, and no one leaves with 2 people's money.`
+    - `Do guests need to sign in?` → `No. Guests open their personal link — no account, no password. Only the admin signs in, with Google.`
+    - `How do we order Casuumad for our meher?` → `Tap Order for your meher, choose a design or bring your own design photo, and tell us your names, hall and how many guests. We will contact you to arrange everything.`
+11. CTA band: `Your meher, your guests, one personal link each.` + `Order for your meher` + `Open my invitation` (→ `#open-invitation`).
+12. Public footer (§9.3).
+
+**Must NOT appear for public/signed-out/not-admin/checking viewers, in visible text, HTML, page data, or network responses:** Weddings Coming Up section; any wedding card, detail modal, or wedding switcher; any couple's names with a date/venue (including the four permanent weddings and the hero "current wedding" + countdown); invitation counts; guest names, links, codes, scans, phone numbers; amounts, payout/payment status, money open/closed state; orders; admin links. The public homepage must not even **fetch** wedding data before admin is verified (C4/C5).
+
+### 9.5 Homepage `/` — signed-in admin; and `/invitations`
+
+**Admin homepage** = the exact public marketing page (same server-rendered copy — no separate "SEO version", no cloaking) **plus**:
+
+- Gate card becomes the **admin card** (same size/position): H2 `Welcome back`, signed-in email, buttons `Admin`, `Door`, `Payments`, `Make invitations`, and `Sign out`. No sign-in prompt anywhere.
+- **Weddings Coming Up** section inserted after the wallet chips (its current position): heading `Different weddings, each one its own`, wedding cards + detail modal + route + switcher exactly as today (§1 card rules), four permanent weddings exactly once beside Admin-added weddings. While weddings load (only ever after admin verification): skeleton cards (§8.3); load failure: `Could not load invitations. Please refresh.` — never an empty list pretending no weddings exist.
+- Full admin nav/footer (§9.3). Hero keeps no single-wedding countdown block (removed from hero for everyone; countdowns live on the wedding cards/modal) so the hero never changes shape between states.
+
+**`/invitations`:** admin → invitations-only page exactly as §1 (head, cards, finder, footer). Public/guest/not-admin → page head `Wedding invitations`, the gate card (`Admin sign in` + Google button, same copy as §9.4) and the small finder (`Have a link or code?`) so a guest who lands here can still paste their link — **no wedding cards, no names, no dates**. `checking` → skeleton head + gate-card skeleton, no cards, no sign-in flash. This page is never indexed (§9.9).
+
+**`/admin`, `/door`, `/payments`:** signed-out/not-admin behaviour as §2/§4 sign-in cards, updated: return-to-page sign-in (§9.2), no "you land in Admin" copy, `checking` skeleton first (Admin gains the auth-loaded state it lacks today — C1), Casuumad branding. Signed-in admin: unchanged from §§2–4, straight in on refresh/reopen.
+
+### 9.6 Guest invitation `/invite/<token>`, errors, not-admin
+
+- Guest link bypasses the gate completely: no sign-in, no homepage, only their own wedding's invitation (photo + couple inset §6, Dear-name strip, scans 1 · Door / 2 · Get paid, details form, route + Google Maps, Get paid when Admin opens it, wait-5-minutes, Paid state — all unchanged). Guest nav/footer per §9.3.
+- A guest token reveals **only that guest's wedding** (existing API behaviour kept); it never lists other weddings, other guests, or amounts while money is hidden. Cross-wedding door/payment rejection unchanged.
+- Invalid/unknown token: minimal guest chrome, H1 `Invitation`, line `Invitation not found. Please open the personal link we sent you, or check the code and try again.` No wedding data, no admin links, no crash. Loading: existing invitation skeleton, `Loading your invitation…`.
+- **Not-admin state** (any gate surface): `This email is not an admin.` + `Sign out and sign in with the admin Google account.` + `Sign out` button. The signed-in email may be shown to its owner. No wedding data, no retry loop.
+- **Sign-in unavailable / check failed** (env missing, network down during verification): gate card shows `Sign-in is not available right now. Please refresh and try again.` or `Could not check sign-in. Check your connection and try again.` + `Try again` button that re-checks without a full reload. Marketing and guest links keep working; a verification failure is never rendered as "signed out" if a stored session exists, and never as admin.
+- OAuth cancelled/denied at Google: back on the same page, gate card with `Google sign-in was cancelled. Tap Sign in with Google to try again.` No error page, no lost place.
+
+### 9.7 Order page `/order` — stays public (decision + tradeoff)
+
+**Decision: `/order` remains public and indexable.** It leaks no wedding data: it is a blank order form (design, names, hall, amount per person, number of people, 10% added, exact total, contact) whose submit creates an order only Admin can read (orders inbox already admin-only). Gating it would kill the two things the gate exists alongside: couples finding Casuumad through search, and ordering without an account. Tradeoff accepted and designed for: public submit/upload needs its existing rate limits kept (orders + design-photo upload), honest success only after the server saves (`Order received. We will contact you. Payment secure — the family holds the money, we pay the guests.`), and failure copy that never claims receipt. Public nav on `/order`; full nav if admin happens to be signed in. Form polish for SEO/accessibility: every label tied to its input (`htmlFor`/`id`), `autocomplete="name"` / `autocomplete="tel"`, `inputmode` on numeric fields, design preselect from `?design=` kept (canonical still `/order`, §9.9). If the user later wants orders admin-only, that is a one-line gate change — flag it as his choice, not a silent build decision.
+
+### 9.8 No wedding data leak — the gate is data-deep, not just visual
+
+Hiding sections while the data still ships is not a gate. All of these are required:
+
+- **`GET /api/weddings` becomes admin-only** (401 signed out, 403 not admin, `Cache-Control: no-store, private`). Every caller — admin homepage, `/invitations`, Admin, Door, Payments — sends the bearer token and only calls it after `admin` state. House-wedding seeding on that endpoint then only ever runs for Admin, which is fine (Admin visits regularly; seeding stays insert-only).
+- **The four permanent weddings leave the client bundle.** Today `PERMANENT_WEDDINGS` (names, venues, dates, routes) is hard-coded in a module imported by public pages, so anyone can read the wedding list in the page source even with the UI hidden (C5). Split it: seed data server-only (API route import only); client keeps pure helpers (formatting, dedupe by row id). The client-side "merge in the permanent four" fallback is removed — admin screens get the four from the gated API like every other wedding, exactly once each. Checker greps the built client chunks and the unauthenticated HTML for couple names/venues: zero hits.
+- **Design image file names carry no couple names** (§9.4 item 7). Design photos themselves are marketing artwork and may show on the public page as styles; captions/alt/filenames must not turn them into a wedding listing.
+- **Guest API stays token-scoped** (own wedding only, amount only when Get paid is open, `no-store`) and invite pages send `Referrer-Policy: no-referrer` so a guest token never leaks to external sites (Maps link keeps `rel="noreferrer"`). Admin APIs keep `requireAdmin` + `no-store`. No wedding/guest/payment data in any public HTML, JSON-LD, OG tags, sitemap, or error page.
+- **Prefetch must not leak or pre-warm admin data:** public nav prefetches only public routes; admin route prefetch happens only in admin state; guest pages prefetch nothing admin. Browser back/forward cache must not restore admin data after sign-out (state cleared on sign-out + `no-store` on gated responses; verify in checklist).
+
+### 9.9 SEO — public pages only, honest, Casuumad-branded
+
+Search engines are signed-out visitors: what they index is exactly the §9.4 gate + marketing page and `/order`. That is intended — the marketing copy is the SEO content; wedding data is never SEO content.
+
+**Site-wide:**
+
+- `metadataBase` = the real live origin (`NEXT_PUBLIC_SITE_URL` when set, else `https://meher-invitations.vercel.app`); canonical URLs absolute from it, never pointing at a preview deployment. Title template: `%s — Casuumad` with homepage title absolute (below). `lang="en"`. One H1 per page, H2 per section, semantic `header/nav/main/section/footer/article`, descriptive link text (no "click here"), alt text on every meaningful image (designs: `Maroon meher invitation design` style-only; decorative QR illustration `alt=""` with visible `illustration` label; guest/admin photos keep couple-name alt only on gated/guest surfaces).
+- **Favicon + manifest:** emerald rings-tile icon as `icon.svg` + PNG fallbacks, `apple-touch-icon` 180×180, web manifest `name: "Casuumad — Meher Invitations"`, `short_name: "Casuumad"`, `start_url: "/"`, `display: "standalone"`, `theme_color` deep emerald (`#07331d`), `background_color` white, icons 192/512 including a maskable 512. Installed/home-screen launch opens the gate (or straight into admin if signed in — session persists, §9.2).
+- **OG/Twitter defaults:** `og:site_name: Casuumad`, `og:type: website`, `og:locale: en_US` (English copy; Somalia audience — do not invent a Somali locale while UI is English-only), Twitter card `summary_large_image`. **OG image:** one branded 1200×630 image (emerald/white, rings mark, `Casuumad`, line `One invitation. Two scans. A calmer meher day.`, generic design artwork — **no couple names, dates, venues, or guest scans**), with `og:image:alt`. Regenerate if the Casuumad spelling changes (§9.0).
+- **Structured data (honest only):** `Organization` (name Casuumad, url, logo) + `WebSite` (name, url) on the homepage; `Service` describing meher invitation + door check-in + guest sooryo payment, `areaServed: Mogadishu, Somalia`, **no price/offers** (no fixed price is decided), **no `aggregateRating`, no reviews, no fake FAQ**; `FAQPage` only mirroring the visible §9.4 FAQ word-for-word. Nothing in structured data that is not visible on the public page.
+- **`robots.txt`:** allow `/` and `/order`; disallow `/admin`, `/door`, `/payments`, `/invitations`, `/invite/`, `/api/`; declare the sitemap URL. (Robots is guidance, not security — §9.8 is the security.)
+- **`sitemap.xml`:** public URLs only — `/` and `/order` — with `lastModified`. No wedding, guest, admin, or design-query URLs (`/order?design=…` canonicalises to `/order`).
+- No keyword stuffing, no hidden text, no doorway pages, no `keywords` meta reliance. Copy targets what couples search in English (Somali meher invitation, wedding invitation Mogadishu, guest sooryo payment, door check-in) inside natural benefit sentences.
+
+**Per route:**
+
+| Route | Index? | Title | Description (unique, benefit copy, no wedding data) |
+|---|---|---|---|
+| `/` | Yes, canonical `/` | `Casuumad — Somali Meher Wedding Invitations \| Door Check-In & Guest Sooryo` | `Casuumad gives every meher guest a personal invitation with two scans: welcomed by name at the door, and paid their sooryo secure. No one leaves until paid.` |
+| `/order` | Yes, canonical `/order` | `Order a Meher Invitation — Casuumad` | `Order Casuumad for your meher: choose a design or bring your own photo. Guests are welcomed by name and paid their sooryo secure — no one leaves until paid.` |
+| `/invitations` | `noindex, nofollow` | `Invitations — Casuumad` | Generic only; never names/dates. |
+| `/admin` · `/door` · `/payments` | `noindex, nofollow` | `Admin — Casuumad` · `Door Check-In — Casuumad` · `Payments — Casuumad` | Generic admin lines; no data. |
+| `/invite/<token>` | `noindex, nofollow` + `X-Robots-Tag: noindex` header | `Your Meher Invitation — Casuumad` | `Your personal meher invitation: your door pass and your sooryo, safe in your hands. Payment secure — no one leaves until paid.` OG title/description/image generic Casuumad (WhatsApp/social preview must never show guest name, couple, date, venue, or amount). |
+| Error / not-found | `noindex` | `Something Went Wrong — Casuumad` | Benefit line kept; links: Try again, Back home (gate). Guest-context errors use guest chrome (§9.6). |
+
+**Speed / no CLS (SEO and §8 together):** public homepage and `/order` server-render their marketing/form shell so first paint is real content, not a spinner; auth island hydrates without moving layout (reserved gate-card height, reserved nav width). Hero/gate imagery sized with reserved aspect ratio; only the single hero visual is priority-loaded, design photos below the fold lazy-load and are served resized for their display box (today's four design files are ~700–800 KB each — full-size in small cards is not acceptable on the public page). Fonts keep `display: swap`. Countdown/timer ticks re-render digits only (§8.7). Targets on a mid phone: LCP under 2.5s, CLS under 0.1, INP under 200ms — targets for the checker to measure, never marketing claims on the page.
+
+### 9.10 Loading and error states (summary — exact surfaces)
+
+- `checking`/`verifying` anywhere: marketing (homepage) or page head (admin pages) + skeleton in final shape + `Checking sign-in…` where a card will land. Never sign-in card, never data, never `0`/empty states (§7 rules), never admin nav.
+- Admin verified, weddings loading: skeleton wedding cards; failure: plain error + refresh path, list never faked empty.
+- Gate sign-in tap: `Opening Google…` busy, disabled. Cancelled/failed: §9.6 lines, stay on page.
+- Session ends mid-work: §9.2 silent refresh+retry once, then the plain sign-in-ended line with work preserved.
+- Public page with JavaScript off / crawler: full marketing, gate card explains sign-in needs the button, finder/order still reachable as links/forms where possible; no wedding data (there is none to show).
+
+### 9.11 Contradictions found in current code (developer must fix, checker must verify)
+
+- **C1 — Admin flashes sign-in on every refresh.** `src/app/admin/page.tsx` has no auth-loaded state (`session` starts `null`, `if (!session)` renders the sign-in card) while Door/Payments have `authLoaded`. Directly causes "he has to sign in again" feeling. Fix per §9.2/§9.10.
+- **C2 — A new Supabase browser client on every call.** `browserClient()` in `src/lib/supabase.ts` calls `createClient` fresh each time (auth check, sign-in, sign-out, per page), with no explicit persist/refresh options. Multiple auth clients compete over the same stored session/refresh, and listeners/sign-out act on different instances than the page's session. Fix: one singleton, explicit options, one root auth provider (§9.2). Keep the existing storage key.
+- **C3 — Door/Payments sign-in lands in Admin.** Both hard-code `redirectTo: …/admin` and copy telling Admin to tap back. Fix: return to starting page (§9.2) + Supabase allowlist launch check.
+- **C4 — Public wedding list API.** `GET /api/weddings` needs no sign-in and returns every wedding (names, dates, venues, GPS, route, couple photo, money state, invitation counts); homepage, `/invitations`, Admin, Door, Payments all call it without a token. Fix per §9.8 (admin-only + bearer everywhere). Note Admin/Door/Payments currently fetch it tokenless even when signed in — they must send the token or the gate breaks them.
+- **C5 — Permanent weddings hard-coded in the client bundle** (`PERMANENT_WEDDINGS` in `src/lib/wedding-shared.ts`, imported by public components; `useWeddings` merges them in even if the API fails). Hiding UI alone would still publish the list. Fix per §9.8 (server-only seed, no client merge fallback, Admin fallback list removed).
+- **C6 — Design file names contain couple names** (`public/designs/design-1-nafisa-sultan.webp`, etc.) and homepage hero shows the next real wedding's names/date/venue/countdown to everyone. Fix per §9.4 (style-only designs, renamed files, no hero wedding block).
+- **C7 — Global nav/footer expose everything to guests.** Root layout renders full TopNav (Invitation/Order/Door/Payments/Make invitations/Admin) and full footer on guest invite pages too. Fix per §9.3 (state/route-aware chrome).
+- **C8 — SEO is title+description only.** Root metadata has no `metadataBase`, canonical, OG/Twitter, robots, or icons; no `robots.txt`, sitemap, manifest, or favicon in `public/`/app; `/invite/<token>`, `/admin`, `/order` have no route metadata (invite links preview/index with generic site title and no `noindex`); order form labels are not tied to inputs. Fix per §9.9.
+- **C9 — Brand name scattered.** "Meher & Wedding" is hard-coded in layout metadata, TopNav, Footer, error page, homepage arch text, and door/payments/invitations layout titles. Fix per §9.0 (one `SITE_NAME` constant = Casuumad, spelling pending).
+- **C10 — Session use is page-local and stale-prone.** Each admin page keeps its own session copy; API helpers read whatever token that page captured, so a background refresh can leave a page sending an expired token (Payments mitigates with a ref; Admin/Door do not consistently). Fix: shared auth state + fresh-token API helper + 401 refresh-retry-once (§9.2).
+
+### 9.12 Acceptance checklist — addendum (Agency 3 checker; continues §8 numbering)
+
+**Brand**
+61. [ ] Site name is **Casuumad** in nav logo, footer, every page title, metadata/OG/Twitter, structured data, manifest, error pages, invitation strip text; old name "Meher & Wedding" appears nowhere user-visible; name comes from one constant (change it in one place, rebuild, whole site follows). Spelling-pending note recorded for launch (item 89).
+
+**Persistent sign-in**
+62. [ ] Sign in once with Google, then refresh `/`, `/admin`, `/door`, `/payments`, `/invitations` in turn: straight in every time, correct wedding still selected, **no sign-in card flash**, no Google prompt.
+63. [ ] Close browser fully, reopen later (and from home-screen icon if installed): still signed in, straight into Admin.
+64. [ ] Leave Admin/Door/Payments open past a token lifetime (or force expiry): actions keep working via silent refresh; a forced 401 retries once invisibly; only a truly ended session shows the plain sign-in-ended line with form/list preserved.
+65. [ ] Sign in starting from Door returns to Door; from Payments to Payments; from homepage gate to homepage admin view; from Make invitations to Admin make-invitations. No "land in Admin, tap back" copy anywhere.
+66. [ ] Sign out from homepage/Admin/Door/Payments: lands on public gate; refresh, Back button, and direct `/admin` `/door` `/payments` `/invitations` visits all stay signed out with no admin data shown; second open tab also signs out.
+67. [ ] Non-admin Google account: sees gate + `This email is not an admin.` + Sign out path; never wedding data; signing out and in with the admin account works.
+68. [ ] Cancel Google sign-in: back on same page with the cancelled line; sign-in unavailable/offline verification: plain error + Try again, marketing/guest links still work, never falsely "signed out" or falsely admin.
+
+**Homepage gate**
+69. [ ] Signed out, `/` shows exactly §9.4: public nav, hero, admin gate card (Google button, **no password/email field**), wallets, how-it-works, journey, four design styles, payment-secure, finder, FAQ, CTA, public footer.
+70. [ ] Signed out, `/` shows none of: wedding list/cards/modal/switcher, couple names with date/venue, countdown, invitation counts, guest data, amounts/money state, admin links — in the page, in view-source HTML, and in network responses (no weddings request fires before admin verification).
+71. [ ] Signed-in admin, `/` shows admin card (email, Admin/Door/Payments/Make invitations, Sign out) + Weddings Coming Up with all weddings (permanent four exactly once) + full nav/footer; marketing copy identical to public page.
+72. [ ] `checking` state (slow network/throttled): marketing + skeleton gate card only — no sign-in flash, no wedding flash, no layout jump when state resolves (360px + desktop).
+
+**Guest + invitations + order**
+73. [ ] Guest invite link (signed out): opens only that guest's invitation, brand-only non-link nav, link-free footer, no homepage/weddings/admin/order/sign-in anywhere; full guest flow unchanged (details once, scans, route/Maps, Get paid hidden until opened, wait 5 minutes, Paid).
+74. [ ] Bad/unknown invite token: guest-chrome not-found line, no data, no admin links. Admin opening a guest link sees the slim admin preview bar; guest never does.
+75. [ ] `/invitations` signed out: gate card + finder only, zero wedding cards/names/dates. Signed-in admin: invitations-only page as §1. Finder from homepage and `/invitations` opens a valid guest link; bad input errors inline.
+76. [ ] `/order` public: form, exact total with 10%, design preselect, GPS/typed location, design-photo upload, honest success/failure; order appears in Admin inbox; no wedding data anywhere on the page; rate limits still answer abuse.
+
+**Data-leak proof**
+77. [ ] `curl` signed-out: `GET /api/weddings` → 401 with no wedding fields; non-admin token → 403; admin token → full list. Admin/Door/Payments/homepage/invitations all send the token and still load weddings signed in.
+78. [ ] Built client JS + unauthenticated HTML grepped for permanent couple names/venues: zero hits; design image URLs/alt contain style names only.
+79. [ ] Invite page response: `noindex` header/meta, `Referrer-Policy: no-referrer`, generic OG (share the link in WhatsApp: preview shows Casuumad generic title/image, no guest/couple/date/venue/amount).
+
+**SEO**
+80. [ ] `/` and `/order` server-rendered HTML contains H1, marketing/form copy, unique title+description per §9.9 table, absolute canonical on the real live domain, OG/Twitter tags with 1200×630 branded image + alt, `og:site_name` Casuumad.
+81. [ ] `/robots.txt` allows `/` + `/order`, disallows admin/door/payments/invitations/invite/api, names sitemap; `/sitemap.xml` lists only `/` and `/order`; `/order?design=maroon` canonicalises to `/order`.
+82. [ ] `/admin` `/door` `/payments` `/invitations` `/invite/<token>` all carry `noindex, nofollow` (meta and/or header) and Casuumad titles with no wedding/guest data.
+83. [ ] Structured data validates (Rich Results Test / schema validator): Organization + WebSite + Service + FAQPage matching visible FAQ exactly; no ratings, reviews, prices, or invisible claims anywhere.
+84. [ ] Favicon shows in browser tab; manifest valid (Casuumad name/short name, emerald theme, standalone, 192/512 + maskable icons); add-to-home-screen opens gate/admin correctly.
+85. [ ] Semantics/a11y: one H1 per page, landmark regions, every image alt correct (style-only on public designs), order labels tied to inputs with autocomplete/inputmode, visible focus rings, 44px targets, no horizontal scroll at 360px, `prefers-reduced-motion` respected (§8).
+86. [ ] Performance (mobile, throttled): LCP < 2.5s, CLS < 0.1, INP < 200ms on `/` and `/order`; design images lazy + resized below fold; auth resolving causes no layout shift; ticking countdown/timers move digits only.
+
+**Regression**
+87. [ ] Whole existing system still passes §§5–8 checklists as amended by §9.1: multi-wedding separation, cross-wedding rejection, invitations survive refresh with honest counts, couple inset, WhatsApp photo+link, door states, payments 5-minute timers/Mark paid, Get paid open/close, benefit copy only, no "sample", English only, white/deep emerald, §8 smoothness.
+88. [ ] No shared/site password, email+password form, or "create account" anywhere; Google sign-in is the only admin entry; guests never asked to sign in.
+
+**Launch readiness (checker owns this list before calling it live/launchable)**
+89. [ ] **Casuumad spelling confirmed by user** (or launch explicitly proceeds on pending spelling with the one-constant change ready); if spelling changes, OG image/favicon/manifest/titles regenerated and rechecked.
+90. [ ] Supabase Auth redirect allowlist contains every return URL used (home, admin, door, payments, invitations on the live domain); Google OAuth app status checked (Testing vs published) and admin test-user access confirmed so Admin can always sign in.
+91. [ ] Production env verified without exposing values: admin allowlist set, site URL/canonical domain decided (vercel.app vs custom Casuumad domain), Supabase keys present; canonical/OG/sitemap all on the chosen domain, preview deployments not canonical.
+92. [ ] Live end-to-end on a real phone: sign in once → refresh/reopen persistence → make invitations → WhatsApp photo+link → guest opens link (guest chrome) → door check-in → Get paid request → Payments Mark paid → guest sees Paid → sign out truly ends it.
+93. [ ] Search launch: sitemap submitted in Google Search Console (user's account), `/` and `/order` indexable in URL Inspection, private routes excluded; OG preview checked in WhatsApp + a social debugger; favicon/manifest checked installed.
+94. [ ] Security/privacy sweep: signed-out curl of every API route returns no wedding/guest/payment data; security headers present without breaking Google sign-in; no tokens in URLs after OAuth return, logs, or page source; rate limits on order/upload/finder verified.
+95. [ ] Checker report separates **built**, **verified live**, and **still pending** (spelling, domain, Search Console, OAuth publishing) — nothing called launch-ready while a launch item above is untested.

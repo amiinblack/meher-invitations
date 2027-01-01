@@ -9,6 +9,10 @@ try {
 } catch {
   supabaseHostname = "";
 }
+
+const NO_STORE = { key: "Cache-Control", value: "no-store, private" };
+const NOINDEX = { key: "X-Robots-Tag", value: "noindex, nofollow" };
+
 const nextConfig = {
   poweredByHeader: false,
   images: {
@@ -21,6 +25,41 @@ const nextConfig = {
           },
         ]
       : [],
+  },
+  // Privacy/security headers (§9.8/§9.9). Guest tokens must never leak
+  // via Referer or search indexes; gated data must never be cached so
+  // Back after sign-out cannot resurrect it.
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(self)" },
+        ],
+      },
+      {
+        source: "/invite/:path*",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          NOINDEX,
+          NO_STORE,
+        ],
+      },
+      { source: "/admin", headers: [NOINDEX, NO_STORE] },
+      { source: "/door", headers: [NOINDEX, NO_STORE] },
+      { source: "/payments", headers: [NOINDEX, NO_STORE] },
+      { source: "/invitations", headers: [NOINDEX, NO_STORE] },
+      { source: "/api/admin/:path*", headers: [NO_STORE, NOINDEX] },
+      { source: "/api/weddings", headers: [NO_STORE, NOINDEX] },
+      { source: "/api/weddings/:path*", headers: [NO_STORE, NOINDEX] },
+      { source: "/api/door", headers: [NO_STORE, NOINDEX] },
+      { source: "/api/invite/:path*", headers: [NO_STORE, NOINDEX, { key: "Referrer-Policy", value: "no-referrer" }] },
+      { source: "/api/orders", headers: [NO_STORE, NOINDEX] },
+      { source: "/api/upload", headers: [NO_STORE, NOINDEX] },
+    ];
   },
 };
 export default nextConfig;

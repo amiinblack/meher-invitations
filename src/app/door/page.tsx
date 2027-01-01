@@ -1,10 +1,10 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { browserClient } from "@/lib/supabase";
+import { useAuth } from "@/components/AuthProvider";
+import GateCard from "@/components/GateCard";
 import { Icon } from "@/components/Artwork";
 import { dedupeWeddings, fmtDateSafe, safeTime } from "@/lib/wedding-shared";
-import { fetchJson } from "@/lib/http";
 
 type DoorResult =
   | { kind: "welcome"; name: string; partySize: number }
@@ -22,37 +22,26 @@ function fmtTime(iso: string) {
 
 /** Door page: only door check-in. Admin sign-in, pick the wedding, scan/type the code. */
 export default function DoorPage() {
-  const [session, setSession] = useState<any>(null);
-  const [authLoaded, setAuthLoaded] = useState(false);
+  const auth = useAuth();
+  const isAdmin = auth.status === "admin";
+  const checking = auth.status === "checking" || auth.status === "verifying";
   const [weddings, setWeddings] = useState<any[]>([]);
   const [weddingsError, setWeddingsError] = useState("");
   const [selected, setSelected] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [busyKind, setBusyKind] = useState<"" | "check" | "checkin">("");
-  const [signingIn, setSigningIn] = useState(false);
   const [result, setResult] = useState<DoorResult | null>(null);
   const codeRef = useRef<HTMLInputElement>(null);
 
-  // Same Google sign-in pattern as Admin.
-  const [authError, setAuthError] = useState("");
-  useEffect(() => {
-    const supabase = browserClient();
-    if (!supabase) { setAuthError("Sign-in is not available right now. Please refresh and try again."); setAuthLoaded(true); return; }
-    supabase.auth.getSession()
-      .then(({ data }) => { setSession(data.session); setAuthLoaded(true); })
-      .catch(() => { setAuthError("Could not check sign-in. Please refresh and try again."); setAuthLoaded(true); });
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => { setSession(s); setAuthLoaded(true); });
-    return () => sub.subscription.unsubscribe();
-  }, []);
 
   // Weddings come from the API with real ids (the four house weddings are
   // seeded there too), de-duplicated the same way as the homepage/Admin.
   useEffect(() => {
-    if (!session) return;
+    if (!isAdmin) { setWeddings([]); setResult(null); setCode(""); return; }
     (async () => {
       try {
-        const res = await fetchJson("/api/weddings", undefined, "Could not load weddings — check your connection and refresh.");
+        const res = await auth.adminFetch("/api/weddings", undefined, "Could not load weddings — check your connection and refresh.");
         if (!res.ok || !Array.isArray(res.data.weddings)) { setWeddingsError("Could not load weddings — check your connection and refresh."); return; }
         const list = dedupeWeddings(res.data.weddings);
         setWeddings(list);
@@ -69,43 +58,13 @@ export default function DoorPage() {
         setWeddingsError("Could not load weddings — check your connection and refresh.");
       }
     })();
-  }, [session]);
+  }, [isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function signIn() {
-    if (signingIn) return;
-    setSigningIn(true);
-    const supabase = browserClient();
-    if (!supabase) { setAuthError("Sign-in is not available right now. Please refresh and try again."); setSigningIn(false); return; }
-    // Same redirect as Admin (the one approved in Supabase). After sign-in you
-    // land in Admin; tap Door above to come back here, still signed in.
-    try {
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: "google",
-        options: { redirectTo: `${window.location.origin}/admin` },
-      });
-      if (error) { setAuthError("Could not open Google sign-in. Please try again."); setSigningIn(false); }
-    } catch {
-      setAuthError("Could not open Google sign-in. Please try again.");
-      setSigningIn(false);
-    }
-  }
-
-  async function signOut() {
-    const supabase = browserClient();
-    try { await supabase?.auth.signOut(); } catch { /* still leave cleanly */ }
-    setSession(null);
-    setResult(null);
-    setCode("");
-    window.location.href = "/";
-  }
 
   async function callDoor(checkin: boolean) {
-    const res = await fetchJson("/api/door", {
+    const res = await auth.adminFetch("/api/door", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${session?.access_token || ""}`,
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ wedding_id: selected, code: code.trim(), checkin }),
     }, "Something went wrong — try again.");
     return { status: res.status, ok: res.ok, d: res.data, error: res.error };
@@ -180,7 +139,7 @@ export default function DoorPage() {
         <p className="muted">Welcome every guest in by name.</p>
       </section>
 
-      {!authLoaded && (
+      {checking && !auth.checkError && (
         <section className="card door-panel" aria-label="Loading door" aria-busy="true">
           <div className="skeleton skeleton-line" style={{ width: "30%" }} />
           <div className="skeleton" style={{ height: 48, borderRadius: 12, margin: "10px 0 18px" }} />
@@ -190,27 +149,24 @@ export default function DoorPage() {
             <div className="skeleton" style={{ flex: 1, height: 52, borderRadius: 999 }} />
             <div className="skeleton" style={{ flex: 1.4, height: 52, borderRadius: 999 }} />
           </div>
-          <p className="center muted">Loading door…</p>
+          <p className="center muted" role="status">Checking sign-in…</p>
         </section>
       )}
 
-      {authLoaded && !session && (
-        <section className="card center">
-          <h3>Sign in to open the door</h3>
-          <p className="muted">
-            Sign in with Google. Only approved admin emails can check guests in.
-            After sign-in you land in Admin — tap <b>Door</b> above to come back here.
-          </p>
-          {authError && <p className="error" role="alert">{authError}</p>}
-          <p><button className="btn" onClick={signIn} disabled={signingIn}>{signingIn ? "Opening Google…" : "Sign in with Google"}</button></p>
-        </section>
-      )}
+      {!checking || auth.checkError ? (
+        !isAdmin && (
+          <div className="gate-wrap">
+            <GateCard returnTo="/door" heading="Sign in to open the door"
+              line="Sign in with Google. Only approved admin emails can check guests in." />
+          </div>
+        )
+      ) : null}
 
-      {authLoaded && session && (
+      {isAdmin && (
         <>
           <p className="center muted">
-            {session.user?.email}{" "}
-            <button className="btn btn-ghost btn-small" onClick={signOut}>Sign out</button>
+            {auth.email}{" "}
+            <button className="btn btn-ghost btn-small" onClick={() => void auth.signOut()} disabled={auth.signingOut}>{auth.signingOut ? "Signing out…" : "Sign out"}</button>
           </p>
 
           <section className="card door-panel">
