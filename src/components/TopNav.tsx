@@ -7,29 +7,37 @@ import { useAuth } from "./AuthProvider";
 import { SITE_NAME, SITE_SUBLINE } from "@/lib/brand";
 
 /**
- * Navigation depends on who is looking (§9.3). Admin links are never
- * shown to the public or guests; a guest is never one tap from the
- * wedding list or admin screens.
- */
-/**
- * Public nav (§10.4 as amended by §10.9): one row at every width.
- * Invitations/Designs join the row on wider screens; on mobile
- * (≤860px) only Order + Sign in show, and the content pages are
- * reached via footer, homepage sections and breadcrumbs.
+ * Navigation depends on who is looking (§11.7). The public nav shows
+ * only the necessary public pages — no Admin, no sign-in, at any
+ * width — and it is ALWAYS rendered: in the server HTML, for no-JS
+ * visitors, while auth is checking/verifying, and if the auth check
+ * fails. It swaps to the admin set only after server verification
+ * (status "admin"), never before. Admin signs in separately by
+ * typing casuumad.com/admin. A guest is never one tap from the
+ * wedding list.
+ *
+ * Public sets (CSS shows/hides by width; one row, never scrolling):
+ *   phone   ≤640px   Brand · Designs · Order
+ *   tablet  641–1023 Brand · Home · Invitations · Designs · Order
+ *   desktop ≥1024px  Brand · Home · Invitations · Designs · Sooryo · Contact · Order
+ * On the phone the brand is the Home link.
  */
 const PUBLIC_LINKS = [
-  { href: "/somali-meher-invitations", label: "Invitations", wideOnly: true },
-  { href: "/meher-invitation-designs", label: "Designs", wideOnly: true },
-  { href: "/order", label: "Order", wideOnly: false },
+  { href: "/", label: "Home", show: "nav-tablet-up" },
+  { href: "/somali-meher-invitations", label: "Invitations", show: "nav-tablet-up" },
+  { href: "/meher-invitation-designs", label: "Designs", show: "" },
+  { href: "/guest-sooryo-payment", label: "Sooryo", show: "nav-desktop-only" },
+  { href: "/#contact", label: "Contact", show: "nav-desktop-only" },
+  { href: "/order", label: "Order", show: "nav-order" },
 ];
 
 const ADMIN_LINKS = [
   { href: "/invitations", label: "Invitation" },
   { href: "/order", label: "Order" },
   { href: "/door", label: "Door" },
-  { href: "/payments", label: "Payments", admin: true },
-  { href: "/admin#make-invitations", label: "Make invitations", admin: true },
-  { href: "/admin", label: "Admin", admin: true },
+  { href: "/payments", label: "Payments" },
+  { href: "/admin#make-invitations", label: "Make invitations" },
+  { href: "/admin", label: "Admin" },
 ];
 
 export function Brand({ asLink = true }: { asLink?: boolean }) {
@@ -52,13 +60,9 @@ export function Brand({ asLink = true }: { asLink?: boolean }) {
   );
 }
 
-function isActive(href: string, pathname: string) {
-  if (href === "/invitations") return pathname === "/invitations";
-  if (href === "/order") return pathname === "/order";
-  if (href === "/door") return pathname === "/door";
-  if (href === "/payments") return pathname === "/payments";
-  if (href === "/admin") return pathname === "/admin";
-  return false;
+function isAdminActive(href: string, pathname: string) {
+  if (href === "/admin#make-invitations") return false;
+  return pathname === href;
 }
 
 export default function TopNav() {
@@ -77,15 +81,18 @@ export default function TopNav() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  // Active pill glides to the current link instead of jumping.
+  // Admin active pill glides to the current link instead of jumping;
+  // on the phone strip the active link is scrolled into view.
   useEffect(() => {
     const measure = () => {
       const nav = navRef.current;
       const active = nav?.querySelector<HTMLElement>("a.active");
-      if (!nav || !active) { setPill(null); return; }
+      if (!nav || !active || auth.status !== "admin") { setPill(null); return; }
       setPill({ x: active.offsetLeft, w: active.offsetWidth });
     };
     measure();
+    const active = navRef.current?.querySelector<HTMLElement>("a.active");
+    active?.scrollIntoView({ block: "nearest", inline: "nearest" });
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
   }, [pathname, auth.status]);
@@ -112,68 +119,57 @@ export default function TopNav() {
     );
   }
 
-  const checking = auth.status === "checking" || auth.status === "verifying";
+  const isAdmin = auth.status === "admin";
 
   return (
-    <header className={`topnav${scrolled ? " scrolled" : ""}${auth.status === "admin" ? " topnav-admin" : ""}`}>
+    <header className={`topnav${scrolled ? " scrolled" : ""}${isAdmin ? " topnav-admin" : ""}`}>
       <div className="topnav-inner">
         <Brand />
-        <nav className="topnav-links" aria-label="Main" ref={navRef}>
-          {pill && auth.status === "admin" && (
+        <nav
+          className={`topnav-links${isAdmin ? " topnav-links-admin" : ""}`}
+          aria-label="Main"
+          ref={navRef}
+        >
+          {pill && isAdmin && (
             <span className="nav-pill" aria-hidden="true"
               style={{ transform: `translateX(${pill.x}px)`, width: pill.w }} />
           )}
-          {checking && (
-            <span className="nav-skeletons" aria-hidden="true">
-              <span className="skeleton nav-skeleton nav-wide-only" style={{ width: 118 }} />
-              <span className="skeleton nav-skeleton nav-wide-only" style={{ width: 96 }} />
-              <span className="skeleton nav-skeleton" style={{ width: 84 }} />
-              <span className="skeleton nav-skeleton" style={{ width: 104 }} />
-            </span>
-          )}
-          {!checking && auth.status !== "admin" && (
+          {!isAdmin && (
             <>
-              {PUBLIC_LINKS.map((l) => (
-                <Link
-                  key={l.href}
-                  href={l.href}
-                  prefetch
-                  aria-current={pathname === l.href ? "page" : undefined}
-                  className={[
-                    pathname === l.href ? "active-static" : "",
-                    l.wideOnly ? "nav-wide-only" : "",
-                  ].filter(Boolean).join(" ") || undefined}
-                >
-                  {l.label}
-                </Link>
-              ))}
-              {auth.status === "not-admin" ? (
+              {PUBLIC_LINKS.map((l) => {
+                // Hash links (/#contact) are never the current page:
+                // no active cue, no aria-current for them.
+                const active = !l.href.includes("#") && pathname === l.href;
+                return (
+                  <Link
+                    key={l.href}
+                    href={l.href}
+                    prefetch
+                    aria-current={active ? "page" : undefined}
+                    className={[active ? "active" : "", l.show].filter(Boolean).join(" ") || undefined}
+                  >
+                    {l.label}
+                  </Link>
+                );
+              })}
+              {auth.status === "not-admin" && (
                 <button
                   type="button"
-                  className="nav-signin"
+                  className="nav-signout"
                   onClick={() => void auth.signOut()}
                   disabled={auth.signingOut}
                 >
                   {auth.signingOut ? "Signing out…" : "Sign out"}
                 </button>
-              ) : (
-                <button
-                  type="button"
-                  className="nav-signin"
-                  onClick={() => void auth.signIn(pathname)}
-                  disabled={auth.signingIn}
-                >
-                  {auth.signingIn ? "Opening Google…" : "Sign in"}
-                </button>
               )}
             </>
           )}
-          {auth.status === "admin" && ADMIN_LINKS.map((l) => {
-            const active = isActive(l.href, pathname);
+          {isAdmin && ADMIN_LINKS.map((l) => {
+            const active = isAdminActive(l.href, pathname);
             return (
               <Link key={l.href + l.label} href={l.href} prefetch
                 aria-current={active ? "page" : undefined}
-                className={[active ? "active" : "", l.admin ? "nav-admin" : ""].filter(Boolean).join(" ") || undefined}>
+                className={active ? "active" : undefined}>
                 {l.label}
               </Link>
             );

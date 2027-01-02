@@ -3,7 +3,10 @@
  * three §10.3 content pages, FAQ structured data and llms.txt /
  * llms-full.txt, so visible text, schema and AI-readable files can
  * never drift apart (§10.5/§10.6). Honesty rules (§9.0/§10.3): no
- * prices or percentages, no ratings/reviews/customer counts, no
+ * package price and no dollar amounts — the only money figure is
+ * the user's 10% commission rule (PRICE_STATEMENT below, stated
+ * plainly everywhere price is mentioned) — no
+ * ratings/reviews/customer counts, no
  * couple names/dates/venues, no "sample", no "payment locked", no
  * instant/automatic payment claim. Benefit lines are exact:
  * "Payment secure." · "No one leaves until paid." · "No one leaves
@@ -14,13 +17,23 @@ import { SITE_NAME } from "./brand";
 
 /** Honest content-change date for sitemap lastModified (§10.8) — bump
  *  only when public copy actually changes, never per deploy. */
-export const CONTENT_UPDATED = "2027-01-01";
+export const CONTENT_UPDATED = "2027-01-02";
+
+/**
+ * The price rule, in the user's own terms — ONE shared statement so
+ * the visible pages, FAQ structured data and llms.txt / llms-full.txt
+ * always say exactly the same thing: no package price, commission is
+ * 10% of the total guest money, added on top. Never paraphrase this
+ * elsewhere and never add a dollar package amount.
+ */
+export const PRICE_STATEMENT =
+  "There is no package price. You choose the sooryo amount per guest and how many people. We add 10% on top of that total — that 10% is our commission. The order form shows the exact total before you submit, and every guest receives their full amount.";
 
 export const DESIGNS = [
-  { key: "maroon", photo: "/designs/design-maroon.webp", name: "Maroon", blurb: "Deep maroon, cream arch and gold — the classic meher look." },
-  { key: "ivory-gold", photo: "/designs/design-ivory-gold.webp", name: "Ivory Gold", blurb: "Soft ivory with gold roses, light and elegant." },
-  { key: "blush-rose", photo: "/designs/design-blush-rose.webp", name: "Blush Rose", blurb: "Blush pink roses for a gentle, romantic invitation." },
-  { key: "midnight", photo: "/designs/design-midnight.webp", name: "Midnight", blurb: "Midnight blue and gold, calm and premium." },
+  { key: "maroon", photo: "/designs/design-maroon.webp", name: "Maroon", blurb: "Deep maroon and gold — the classic meher look.", chips: ["#641220"] },
+  { key: "ivory-gold", photo: "/designs/design-ivory-gold.webp", name: "Ivory Gold", blurb: "Soft ivory with gold, light and elegant.", chips: ["#F7F0DC", "#C9A227"] },
+  { key: "blush-rose", photo: "/designs/design-blush-rose.webp", name: "Blush Rose", blurb: "Blush pink roses for a gentle, romantic invitation.", chips: ["#E3A6B0"] },
+  { key: "midnight", photo: "/designs/design-midnight.webp", name: "Midnight", blurb: "Midnight blue and gold, calm and premium.", chips: ["#101E3C"] },
 ] as const;
 
 export const WALLETS = [
@@ -47,7 +60,7 @@ export const FAQ = {
   },
   signIn: {
     q: "Do guests need to sign in?",
-    a: "No. Guests open their personal link — no account, no password. Only the admin signs in, with Google.",
+    a: "No. Guests open their personal link — no account, no password.",
   },
   order: {
     q: `How do we order ${SITE_NAME} for our meher?`,
@@ -59,7 +72,7 @@ export const FAQ = {
   },
   cost: {
     q: `How much does a ${SITE_NAME} meher invitation cost?`,
-    a: "The exact total is shown on the order form before you submit, based on your guest count and the sooryo amount you choose per guest. We contact you to arrange everything — no hidden amount is added later by surprise.",
+    a: PRICE_STATEMENT,
   },
   howPaidMeher: {
     q: "How are meher guests paid their sooryo?",
@@ -75,7 +88,7 @@ export const FAQ = {
   },
   account: {
     q: "Do guests need an account or password?",
-    a: "No. Guests open the personal link we sent them — no account, no password. Only the admin signs in, with Google.",
+    a: "No. Guests open the personal link we sent them — no account, no password.",
   },
   ownDesign: {
     q: "Can I use my own meher invitation design photo?",
@@ -83,7 +96,7 @@ export const FAQ = {
   },
   lostLink: {
     q: "What if a guest loses their invitation link?",
-    a: "Ask the couple or the admin to resend that guest's personal link. The same link holds their door pass and their sooryo, safe in their hands.",
+    a: "Ask the couple to resend that guest's personal link. The same link holds their door pass and their sooryo, safe in their hands.",
   },
   outside: {
     q: `Is ${SITE_NAME} available outside Mogadishu?`,
@@ -91,8 +104,9 @@ export const FAQ = {
   },
 } satisfies Record<string, FaqItem>;
 
-/** Homepage FAQ — the four §9.4 questions, unchanged. */
-export const HOME_FAQ: FaqItem[] = [FAQ.guestInvitation, FAQ.howPaid, FAQ.signIn, FAQ.order];
+/** Homepage FAQ — the §9.4 questions plus the cost question, so the
+ *  price rule is stated plainly on the homepage itself. */
+export const HOME_FAQ: FaqItem[] = [FAQ.guestInvitation, FAQ.howPaid, FAQ.cost, FAQ.signIn, FAQ.order];
 
 export interface PublicSection {
   h2: string;
@@ -143,7 +157,7 @@ export const PAGE_SOMALI: PublicPageContent = {
     {
       h2: "How ordering works",
       paras: [
-        "Ordering is simple. Choose one of our designs or bring your own design photo, then tell us your names, your hall, your date and how many guests you are inviting. The order form shows the exact total before you submit, based on your guest count and the sooryo amount you choose per guest.",
+        `Ordering is simple. Choose one of our designs or bring your own design photo, then tell us your names, your hall, your date and how many guests you are inviting. ${PRICE_STATEMENT}`,
         "After you send the order, we contact you to arrange everything. Each guest then receives their own personal link — one guest, one invitation, made for them alone. If a guest loses their link, the same personal link can simply be resent.",
       ],
       link: { href: "/order", label: "Order for your meher" },
@@ -260,7 +274,7 @@ export const PAGE_SOORYO: PublicPageContent = {
       h2: "What guests need",
       paras: [
         "A guest needs only their personal link and a phone. There is no account to create and no password to remember. They open the link we sent them, fill in their details once, show scan 1 · Door at the hall, and submit their payment details when we open Get paid.",
-        "If a guest loses their link, the couple or the admin can resend the same personal link. Their door pass and their sooryo stay together, safe in their hands.",
+        "If a guest loses their link, ask the couple to resend that guest's personal link. The same link holds their door pass and their sooryo, safe in their hands.",
       ],
       link: { href: "/meher-invitation-designs", label: "See meher invitation designs" },
     },
@@ -296,6 +310,7 @@ export const KEY_FACTS = [
   "Guests receive sooryo on EVC Plus, eDahab or Jeeb — the guest chooses their wallet.",
   "The family holds the money safely until Casuumad pays every guest ourselves. Payment secure — no one leaves until paid, and no one leaves with 2 people's money.",
   "One sooryo per guest. Guests submit phone, holder name and wallet, then wait 5 minutes to get paid.",
-  "Guests need no account and no password; they open their personal link. Only the admin signs in, with Google.",
+  PRICE_STATEMENT,
+  "Guests need no account and no password; they open their personal link.",
   "Couples order at casuumad.com/order, choose Maroon, Ivory Gold, Blush Rose or Midnight, or bring their own design photo.",
 ];

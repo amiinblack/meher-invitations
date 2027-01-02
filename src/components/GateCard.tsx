@@ -1,13 +1,13 @@
 "use client";
-import Link from "next/link";
 import { useAuth } from "./AuthProvider";
 import { RingsIcon } from "./Artwork";
 
 /**
- * The admin gate card (§9.4/§9.5/§9.6). One component, every gate
- * surface: homepage, /invitations, Admin, Door, Payments. Google
- * sign-in only — no password field, no email field, no create account.
- * Fixed minimum height so checking → gate → admin never shifts layout.
+ * The admin gate card (§11.5). It lives only on the typed admin
+ * addresses (/admin, /door, /payments) — never on a public page.
+ * Google sign-in only — no password field, no email field, no
+ * create account. Fixed minimum height so checking → gate → admin
+ * never shifts layout.
  */
 export function GateCardSkeleton() {
   return (
@@ -32,13 +32,10 @@ export default function GateCard({
   returnTo,
   heading = "Admin sign in",
   line = "Sign in with Google to open your weddings, the door and payments. Only approved admin emails can enter.",
-  showAdminCard = false,
 }: {
   returnTo: string;
   heading?: string;
   line?: string;
-  /** Homepage: verified admin sees Welcome back + shortcuts instead. */
-  showAdminCard?: boolean;
 }) {
   const auth = useAuth();
   const { status } = auth;
@@ -50,6 +47,7 @@ export default function GateCard({
           <div className="gate-rings" aria-hidden="true"><RingsIcon size={30} /></div>
           <h2>{heading}</h2>
           <p className="error" role="alert">{auth.checkError}</p>
+          {auth.notice && <p className="error" role="alert">{auth.notice}</p>}
           <p>
             <button className="btn" onClick={auth.retryCheck}>Try again</button>
           </p>
@@ -62,27 +60,8 @@ export default function GateCard({
     return <GateCardSkeleton />;
   }
 
-  if (status === "admin") {
-    if (!showAdminCard) return null;
-    return (
-      <section className="card gate-card center" id="admin-sign-in" aria-label="Admin">
-        <div className="gate-rings" aria-hidden="true"><RingsIcon size={30} /></div>
-        <h2>Welcome back</h2>
-        <p className="muted gate-email">{auth.email}</p>
-        <div className="gate-actions">
-          <Link className="btn" href="/admin">Admin</Link>
-          <Link className="btn btn-ghost" href="/door">Door</Link>
-          <Link className="btn btn-ghost" href="/payments">Payments</Link>
-          <Link className="btn btn-ghost" href="/admin#make-invitations">Make invitations</Link>
-        </div>
-        <p>
-          <button className="btn btn-ghost btn-small" onClick={() => void auth.signOut()} disabled={auth.signingOut}>
-            {auth.signingOut ? "Signing out…" : "Sign out"}
-          </button>
-        </p>
-      </section>
-    );
-  }
+  // Verified admin: the page itself renders; no card.
+  if (status === "admin") return null;
 
   if (status === "not-admin") {
     return (
@@ -91,6 +70,7 @@ export default function GateCard({
         <h2>{heading}</h2>
         {auth.email && <p className="muted gate-email">{auth.email}</p>}
         <p className="error" role="alert">This email is not an admin.</p>
+        {auth.notice && <p className="error" role="alert">{auth.notice}</p>}
         <p className="muted">Sign out and sign in with the admin Google account.</p>
         <p>
           <button className="btn" onClick={() => void auth.signOut()} disabled={auth.signingOut}>

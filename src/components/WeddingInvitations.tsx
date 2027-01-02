@@ -38,14 +38,16 @@ export function mapsHref(w: Wedding) {
 
 /**
  * Weddings from the gated API — fetched ONLY after the server has
- * verified admin (§9.4/§9.8). Public/guest/checking viewers never
- * trigger a weddings request, and the permanent four arrive from the
- * server like every other wedding (no client merge fallback, C5).
- * Signing out clears the list immediately.
+ * verified admin (§9.4/§9.8). Callers pass enabled: isAdmin, and the
+ * hook itself also no-ops unless status is "admin", so a
+ * public/guest/checking viewer never triggers a weddings request
+ * either way. The permanent four arrive from the server like every
+ * other wedding (no client merge fallback, C5). Signing out (or
+ * enabled turning false) clears the list immediately.
  */
-export function useWeddings() {
+export function useWeddings({ enabled }: { enabled: boolean }) {
   const auth = useAuth();
-  const isAdmin = auth.status === "admin";
+  const isAdmin = enabled && auth.status === "admin";
   const [weddings, setWeddings] = useState<Wedding[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");

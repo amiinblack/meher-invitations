@@ -16,6 +16,9 @@ const NOINDEX = { key: "X-Robots-Tag", value: "noindex, nofollow" };
 const nextConfig = {
   poweredByHeader: false,
   images: {
+    // §12.5 showcase srcSet widths (384w/640w/800w at q=90).
+    imageSizes: [384],
+    deviceSizes: [640, 800],
     remotePatterns: supabaseHostname
       ? [
           {

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { QrArt } from "./Artwork";
-import { SITE_NAME, contactPhone } from "@/lib/brand";
+import { SITE_NAME, contactPhones } from "@/lib/brand";
 import { DESIGNS, WALLETS, type FaqItem, type PublicPageContent } from "@/lib/public-content";
 import { contentPageStructuredData } from "@/lib/seo";
 
@@ -25,28 +25,44 @@ export function Breadcrumb({ label }: { label: string }) {
   );
 }
 
-export function DesignGrid() {
+export function DesignGrid({ showcase = false }: { showcase?: boolean }) {
   return (
-    <div className="design-grid">
+    <div className={`design-grid${showcase ? " design-grid-showcase" : ""}`}>
       {DESIGNS.map((d) => (
         <article className="design-card" key={d.key}>
-          <div className="design-arch">
-            {/* Resized via the image optimizer for the card box (§10.9):
-                384w/640w candidates instead of the full-size photo. */}
+          {/* §12: full clean design photo, never cropped/filtered;
+              q=90 with 384w/640w/800w candidates for colour truth. */}
+          <Link
+            className="design-photo-link"
+            href={`/order?design=${d.key}`}
+            aria-label={`Order the ${d.name} design`}
+          >
             <img
               loading="lazy"
               decoding="async"
-              width={640}
-              height={800}
-              sizes="(max-width: 640px) 86vw, 320px"
-              src={`/_next/image?url=${encodeURIComponent(d.photo)}&w=640&q=75`}
-              srcSet={`/_next/image?url=${encodeURIComponent(d.photo)}&w=384&q=75 384w, /_next/image?url=${encodeURIComponent(d.photo)}&w=640&q=75 640w`}
+              width={800}
+              height={1422}
+              sizes="(max-width: 639px) calc(100vw - 68px), (max-width: 1079px) calc(50vw - 44px), 280px"
+              src={`/_next/image?url=${encodeURIComponent(d.photo)}&w=640&q=90`}
+              srcSet={`/_next/image?url=${encodeURIComponent(d.photo)}&w=384&q=90 384w, /_next/image?url=${encodeURIComponent(d.photo)}&w=640&q=90 640w, /_next/image?url=${encodeURIComponent(d.photo)}&w=800&q=90 800w`}
               alt={`${d.name} meher invitation design`}
             />
-          </div>
-          <h3>{d.name}</h3>
+          </Link>
+          <h3>
+            <span
+              className="design-chip"
+              aria-hidden="true"
+              style={{
+                background:
+                  d.chips.length > 1
+                    ? `linear-gradient(90deg, ${d.chips[0]} 50%, ${d.chips[1]} 50%)`
+                    : d.chips[0],
+              }}
+            />
+            {d.name}
+          </h3>
           <p>{d.blurb}</p>
-          <Link className="btn btn-ghost btn-small" href={`/order?design=${d.key}`}>
+          <Link className="btn btn-ghost design-order-btn" href={`/order?design=${d.key}`}>
             Order this design
           </Link>
         </article>
@@ -108,42 +124,65 @@ export function FaqSection({ faq, heading = "Questions couples ask" }: { faq: Fa
 }
 
 /**
- * Contact band (§10.7): order CTA always; call/WhatsApp buttons only
- * when the user has provided CONTACT_PHONE. Empty phone = no number,
- * no placeholder, no dead WhatsApp button — anywhere.
+ * Visible contact cards: every published number big and clear, each
+ * with tap-to-WhatsApp and tap-to-call (user-confirmed numbers live
+ * in brand.ts CONTACT_PHONES).
+ */
+export function ContactCards() {
+  const phones = contactPhones();
+  if (!phones.length) return null;
+  return (
+    <div className="contact-cards">
+      {phones.map((phone) => (
+        <div className="contact-card" key={phone.e164}>
+          <p className="contact-card-label">Call or WhatsApp</p>
+          <a className="contact-number" href={`tel:${phone.e164}`}>
+            {phone.display}
+          </a>
+          <div className="contact-card-actions">
+            <a
+              className="btn contact-whatsapp-btn"
+              href={`https://wa.me/${phone.digits}`}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={`WhatsApp ${SITE_NAME} on ${phone.display}`}
+            >
+              WhatsApp
+            </a>
+            <a
+              className="btn btn-ghost contact-call-btn"
+              href={`tel:${phone.e164}`}
+              aria-label={`Call ${SITE_NAME} on ${phone.display}`}
+            >
+              Call
+            </a>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Contact section (§10.7): clear visible numbers with WhatsApp/call
+ * actions, plus the order CTA. Used on /order and the content pages.
  */
 export function ContactBand() {
-  const phone = contactPhone();
   return (
-    <section className="section public-contact" aria-label={`Talk to ${SITE_NAME}`}>
+    <section className="section public-contact" id="contact" aria-label={`Contact ${SITE_NAME}`}>
       <div className="wrap-wide">
         <div className="cta-band">
           <p className="eyebrow">Contact</p>
           <h2>Talk to {SITE_NAME}</h2>
           <p>
-            Ordering for your meher? Tell us your names, hall and how many guests — we will
-            contact you to arrange everything.
+            Ordering for your meher? Call or WhatsApp us on either number — tell us your names,
+            hall and how many guests, and we will arrange everything.
           </p>
-          {phone && <p className="contact-phone">Call or WhatsApp: {phone.display}</p>}
+          <ContactCards />
           <div className="hero-actions contact-actions">
             <Link className="btn" href="/order">
               Order for your meher
             </Link>
-            {phone && (
-              <>
-                <a className="btn btn-ghost" href={`tel:${phone.e164}`}>
-                  Call {phone.display}
-                </a>
-                <a
-                  className="btn btn-ghost"
-                  href={`https://wa.me/${phone.digits}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  WhatsApp {SITE_NAME}
-                </a>
-              </>
-            )}
           </div>
         </div>
       </div>

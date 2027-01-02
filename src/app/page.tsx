@@ -1,21 +1,23 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArchArtwork, QrArt, Icon } from "@/components/Artwork";
+import { Icon } from "@/components/Artwork";
 import { InvitationFinder } from "@/components/WeddingInvitations";
-import GateCard from "@/components/GateCard";
 import AdminWeddingsSection from "@/components/AdminWeddingsSection";
 import { SITE_NAME, canonicalUrl } from "@/lib/brand";
-import { HOME_FAQ } from "@/lib/public-content";
+import { HOME_FAQ, WALLETS } from "@/lib/public-content";
 import { OG_IMAGE, PUBLIC_ROBOTS, homeStructuredData } from "@/lib/seo";
-import { ContactBand, DesignGrid, WalletChips } from "@/components/PublicPage";
+import { ContactCards, DesignGrid } from "@/components/PublicPage";
 
 /**
- * Homepage = public gate + SEO marketing (§9.4), server-rendered so
- * crawlers and no-JS visitors see the full public page. The auth card
- * and (admin-only) Weddings Coming Up are client islands; no wedding
- * data is in this page, its HTML, or any request it makes before the
- * server verifies admin. Signed-in admin sees this exact marketing
- * page plus the admin card and weddings (§9.5) — no cloaking.
+ * Public homepage (§11), server-rendered so crawlers and no-JS
+ * visitors see the full public page. The hero is final copy in every
+ * auth state — no sign-in card, no arch artwork, no client island in
+ * the hero. The client islands are Weddings Coming Up and the
+ * invitation finder; Weddings Coming Up renders/fetches nothing
+ * before the server verifies admin, so no
+ * wedding data is in this page, its HTML, or any request it makes
+ * for a public viewer. Signed-in admin sees this exact marketing
+ * page plus Weddings Coming Up — no cloaking.
  */
 const DESCRIPTION =
   `${SITE_NAME} gives every meher guest a personal invitation with two scans: welcomed by name at the door, and paid their sooryo secure. No one leaves until paid.`;
@@ -64,9 +66,9 @@ export default function Home() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(homeStructuredData(FAQ)) }}
       />
 
-      {/* ================= HERO + ADMIN GATE ================= */}
+      {/* ================= HERO (§11.3: one centred column) ================= */}
       <section className="home-hero">
-        <div className="wrap-wide hero-grid">
+        <div className="wrap-wide">
           <div className="hero-copy">
             <p className="eyebrow">{SITE_NAME} · Digital Meher Invitations</p>
             <h1 className="hero-h1">
@@ -92,54 +94,43 @@ export default function Home() {
               <span><Icon name="shield" size={18} /> Payment secure</span>
               <span><Icon name="heart" size={18} /> No one leaves until paid</span>
             </div>
-          </div>
-
-          <div className="hero-side">
-            <GateCard returnTo="/" showAdminCard />
-            <div className="hero-art">
-              <div className="arch-card">
-                <ArchArtwork variant="emerald" className="art" />
-                <div className="arch-fade">
-                  <div className="af-eyebrow">{SITE_NAME} Invitation</div>
-                  <div className="af-names">One invitation · Two scans</div>
-                  <div className="af-meta">Welcomed by name · Paid secure</div>
-                </div>
-              </div>
-
-              <div className="float-badge badge-door">
-                <span className="fb-icon"><Icon name="check" size={20} /></span>
-                <span><b>Checked in</b><small>at the door</small></span>
-              </div>
-              <div className="float-badge badge-paid">
-                <span className="fb-icon"><Icon name="wallet" size={20} /></span>
-                <span><b>Sooryo · Paid</b><small>paid by us, in full</small></span>
-              </div>
-
-              <div className="qr-cards">
-                <div className="qr-card">
-                  <QrArt seed={3} className="qr-art" />
-                  <b>1 · Door</b>
-                  <small>Entry check-in · illustration</small>
-                </div>
-                <div className="qr-card">
-                  <QrArt seed={7} className="qr-art" />
-                  <b>2 · Get paid</b>
-                  <small>Payment secure · illustration</small>
-                </div>
-              </div>
-              <p className="hero-caption">
-                Made for you alone — your welcome at the door and your sooryo, safe in your hands.
-              </p>
+            <div className="hero-divider" aria-hidden="true" />
+            <p className="hero-wallet-label">Sooryo paid on</p>
+            <div className="wallet-row hero-wallets" aria-label="Payment wallets">
+              {WALLETS.map((w) => (
+                <span className="wallet-chip" key={w.name}>
+                  <i />
+                  <b>{w.name}</b>
+                  <span>{w.provider}</span>
+                </span>
+              ))}
             </div>
           </div>
         </div>
       </section>
 
-      {/* ================= WALLET CHIPS ================= */}
-      <WalletChips />
-
       {/* Admin only: Weddings Coming Up (renders/fetches nothing otherwise) */}
       <AdminWeddingsSection />
+
+      {/* ================= DESIGNS SHOWCASE (§12: directly under hero / Weddings Coming Up) ================= */}
+      <section className="section designs-showcase" id="designs">
+        <div className="wrap-wide designs-showcase-wrap">
+          <div className="center">
+            <p className="eyebrow center-eyebrow">Invitation Designs</p>
+            <h2 className="h2">Four designs, <em>colours on point</em></h2>
+            <p className="lede">
+              Maroon, Ivory Gold, Blush Rose or Midnight — see each design big and clear, in its
+              true colours. Choose one, or bring your own design photo: we add each guest&apos;s
+              name and the two scans.
+            </p>
+          </div>
+
+          <DesignGrid showcase />
+          <p className="center section-more">
+            <Link href="/meher-invitation-designs">See meher invitation designs</Link>
+          </p>
+        </div>
+      </section>
 
       {/* ================= TWO SCANS ================= */}
       <section className="section section-pale" id="how-it-works">
@@ -202,27 +193,8 @@ export default function Home() {
         </div>
       </section>
 
-      {/* ================= DESIGNS (styles only) ================= */}
-      <section className="section section-pale" id="designs">
-        <div className="wrap-wide">
-          <div className="center">
-            <p className="eyebrow center-eyebrow">Invitation Designs</p>
-            <h2 className="h2">A design as beautiful <em>as the day</em></h2>
-            <p className="lede">
-              Choose a style, or bring your own design photo — we add the bottom strip with your
-              two scans and each guest&apos;s name.
-            </p>
-          </div>
-
-          <DesignGrid />
-          <p className="center section-more">
-            <Link href="/meher-invitation-designs">See meher invitation designs</Link>
-          </p>
-        </div>
-      </section>
-
       {/* ================= PAYMENT SECURE ================= */}
-      <section className="section">
+      <section className="section section-pale">
         <div className="wrap-wide">
           <div className="center">
             <p className="eyebrow center-eyebrow">Payment Secure</p>
@@ -256,7 +228,7 @@ export default function Home() {
             </article>
           </div>
 
-          <div className="stats-row">
+          <div className="home-stats">
             <div className="stat"><b>2</b><span>scans on every invitation</span></div>
             <div className="stat"><b>1</b><span>sooryo per guest</span></div>
             <div className="stat"><b>5 min</b><span>from request to paid</span></div>
@@ -268,7 +240,7 @@ export default function Home() {
       </section>
 
       {/* ================= INVITATION FINDER ================= */}
-      <section className="section" style={{ paddingTop: 0 }}>
+      <section className="section finder-section">
         <div className="wrap-wide">
           <InvitationFinder variant="band" />
         </div>
@@ -292,26 +264,25 @@ export default function Home() {
         </div>
       </section>
 
-      {/* ================= CTA ================= */}
-      <section className="section">
+      {/* ================= CONTACT / CLOSING CTA (one band, §11.4/§12.3) ================= */}
+      <section className="section" id="contact">
         <div className="wrap-wide">
           <div className="cta-band">
-            <p className="eyebrow">Start Today</p>
-            <h2>Your meher, your guests, one personal link each.</h2>
+            <p className="eyebrow">Contact</p>
+            <h2>Talk to {SITE_NAME}</h2>
             <p>
-              Order for your meher and every guest is welcomed by name and paid their sooryo
-              secure. No one leaves until paid.
+              Your meher, your guests, one personal link each. Call or WhatsApp us on either
+              number to order — every guest welcomed by name and paid their sooryo secure. No
+              one leaves until paid.
             </p>
-            <div className="hero-actions" style={{ justifyContent: "center" }}>
+            <ContactCards />
+            <div className="hero-actions cta-actions">
               <Link className="btn" href="/order">Order for your meher</Link>
               <a className="btn btn-ghost" href="#open-invitation">Open my invitation</a>
             </div>
           </div>
         </div>
       </section>
-
-      {/* ================= CONTACT (§10.7) ================= */}
-      <ContactBand />
     </main>
   );
 }

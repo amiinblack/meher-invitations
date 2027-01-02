@@ -1,18 +1,19 @@
 "use client";
 import { InvitationFinder, WeddingCards, WeddingCardsSkeleton, useWeddings } from "@/components/WeddingInvitations";
-import GateCard, { GateCardSkeleton } from "@/components/GateCard";
 import { useAuth } from "@/components/AuthProvider";
 
 /**
- * Invitations page (§9.5): admin sees the invitations-only page (§1);
- * public/guest/not-admin see the gate + link finder — no wedding
- * cards, names or dates, and no weddings request fires.
+ * Invitations page (§11.5): signed-in admin sees the invitations-only
+ * page (§1). Anyone else who types this address sees only the page
+ * head, the guests line and the link finder — no gate card, nothing
+ * naming Admin or sign-in, zero wedding cards/names/dates, and no
+ * weddings request fires. Admin reaches it from the admin nav after
+ * signing in at the typed admin address.
  */
 export default function InvitationsPage() {
   const auth = useAuth();
-  const { allWeddings, loaded, error, now } = useWeddings();
-  const checking = auth.status === "checking" || auth.status === "verifying";
   const isAdmin = auth.status === "admin";
+  const { allWeddings, loaded, error, now } = useWeddings({ enabled: isAdmin });
 
   return (
     <main>
@@ -24,21 +25,9 @@ export default function InvitationsPage() {
             <p className="lede">
               {isAdmin
                 ? "Tap a wedding to see its invitation."
-                : "Guests: open the personal link we sent you. Admin signs in below."}
+                : "Guests: open the personal link we sent you."}
             </p>
           </div>
-
-          {checking && (
-            <div className="gate-wrap">
-              {auth.checkError ? <GateCard returnTo="/invitations" /> : <GateCardSkeleton />}
-            </div>
-          )}
-
-          {!checking && !isAdmin && (
-            <div className="gate-wrap">
-              <GateCard returnTo="/invitations" />
-            </div>
-          )}
 
           {isAdmin && (
             <>

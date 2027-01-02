@@ -814,3 +814,285 @@ Private routes keep §9.9 exactly (`noindex, nofollow` + headers; invite OG gene
 116. [ ] Bing Webmaster verified/imported, sitemap submitted, five pages inspected, IndexNow key file live and pinged for new pages + flip.
 117. [ ] `LAUNCH-LOCAL-SEO.md` exists in repo root with §10.10 tick-box steps (GBP under user's account, service-area/hidden address unless real address provided, Bing Places identical NAP, verification owner, review honesty, blocked-until-user-provides list); no listing created with invented address/hours/phone/photos.
 118. [ ] Regression: §§5–9 checklists still pass as amended (gate, guest flow, door/payments, persistence, WhatsApp photo+link, benefit copy, no "sample"); checker report separates **built**, **verified live**, **still pending** (DNS flip state, phone number, GBP/Bing verification, Search Console indexing) — SEO lift not claimed live while Phase B or indexing is unproven.
+
+---
+
+## 11. Hide Admin from everyone public + remove two homepage sections + clean premium homepage and nav (2 Jan 2027)
+
+User's words (photo of homepage on tablet + voice, 2 Jan 2027): *"not show the admin page anyone. Do not ever show the admin page anybody."* · *"Hide the admin button. Hide the admin sign up. And also this section just so you also have to clean it. You make it better looking."* · *"show the necessary like navigations not sign in you have to show navigation. That is necessary. And then sign in separately. And you have to remodify the navigations to look better and make the sizes on point. They kind of look too small."*
+
+**Plain meaning:** the public website shows only the public business — necessary public navigation, marketing, designs, order, guest finder. Admin is separate and hidden: Admin reaches sign-in only by typing the admin address himself. Nothing public points at Admin, names Admin, or offers sign-in. Removing the two photographed sections must leave a homepage that looks designed on purpose — cleaned joins, balanced spacing, premium white/deep-emerald — not a page with two holes in it. The top navigation is redesigned bigger and better at every width; today's small nav type (0.86–0.95rem links, 0.68rem admin links on phone) is retired.
+
+### 11.1 What this section supersedes
+
+- §9.3 public nav `Order · Sign in`, §9.4 item 3 (homepage admin sign-in gate card), §9.5 homepage admin card (`Welcome back` + shortcuts in the hero), §9.5 `/invitations` signed-out gate card, §10.4 footer Admin column (`Admin sign in`), §10.4/§10.9 nav sets and sizes, and checklist items 65 (homepage-gate return), 69, 71, 72, 75, 105 where they require a public sign-in card/button/link — all replaced by §11.
+- Everything else stands: persistent admin session (§9.2), data-deep gate (§9.8 — zero weddings signed out, in HTML and network), guest privacy, multi-wedding separation, two scans, Get paid hidden until Admin opens it, manual payment + Mark paid, benefit copy, English only, white/deep emerald, §8 smoothness, casuumad.com only (§10.1 — no other host shown anywhere public).
+- The homepage is no longer called a "gate" in copy, comments, or checker reports. It is the public homepage. The gate lives only on the typed admin addresses (§11.5).
+
+### 11.2 The two photographed sections are gone — completely, in every state
+
+**Section A — the "Admin sign in" card in the hero side** (rings mark, `Admin sign in`, `Sign in with Google… Only approved admin emails can enter.`, `Sign in with Google` button, `Guests: open the personal link we sent you — you do not need to sign in.`). **Section B — the green arch invitation hero-art** (emerald arch card `Casuumad Invitation / One invitation · Two scans / Welcomed by name · Paid secure`, floating `Checked in at the door` and `Sooryo · Paid` badges, the two QR illustration cards `1 · Door` / `2 · Get paid`, and the caption `Made for you alone — …`).
+
+Both are removed for **every** viewer of `/`: signed-out, `checking`/`verifying`, not-admin, **and signed-in admin** (the signed-in `Welcome back` admin card that replaced Section A is removed with it — signed-in Admin uses the admin nav, Weddings Coming Up, and footer, §11.6). No skeleton, placeholder, collapsed space, or reserved height is left where either section was. The hero renders identically in all auth states (server-rendered, no client island in the hero), so auth resolving causes zero hero layout shift.
+
+**Dead code is deleted, not hidden** (developer proves by grep; checker repeats it):
+
+- Homepage (`src/app/page.tsx`): `GateCard` import and use, the whole `hero-side` wrapper, `ArchArtwork`/`QrArt` imports if unused after removal (`Icon` stays), and the `HERO + ADMIN GATE` comment.
+- `GateCard` component: the `showAdminCard` prop and its `Welcome back` branch are deleted (no other caller uses them). `GateCard` itself **stays** — it is still the sign-in card on the typed admin addresses (§11.5).
+- CSS: `.hero-side`, `.hero-art`, `.arch-card` + `.arch-fade`/`.af-*`, `.float-badge`/`.badge-door`/`.badge-paid`, `.hero-caption`, and the hero-skeleton rule that only served the arch are deleted **if** grep shows no remaining user. `.qr-cards`/`.qr-card` **stay** (the SEO pages' scan illustration uses them, §10.3); `ArchArtwork` stays (wedding cards use it); `.gate-card` styles stay (typed admin pages).
+- The `#admin-sign-in` anchor disappears from the homepage and footer; no link anywhere public points to it. (The id may remain on the gate card on typed admin pages, where nothing public links to it.)
+- No `display:none`, comment-out, or feature-flag version of either section ships. The strings `Admin sign in` and `Sign in with Google` do not appear in the homepage HTML, and the homepage route bundle does not import `GateCard`.
+
+### 11.3 Hero composition after removal — concrete, centred, intentional
+
+The two-column hero grid becomes **one centred column**. Nothing replaces the removed sections; the copy itself, properly spaced, is the hero. Top to bottom, only these, all centred:
+
+1. Eyebrow `CASUUMAD · DIGITAL MEHER INVITATIONS` with a gold rule on **both** sides at every width (today the right rule is desktop-hidden; centred hero keeps both).
+2. H1, three lines exactly as today: `One invitation.` / `Two scans.` (emerald italic) / `A calmer meher day.` Serif, `text-wrap: balance`, size `clamp(44px, 7.4vw, 82px)` desktop, ~48px at 360px — no line overflows or orphans a single word at 360/768/1280.
+3. Paragraph, unchanged copy (§9.4 item 2), max-width **680px**, centred, 17–18px, line-height 1.65.
+4. Actions, centred: primary emerald pill `Order for your meher` (→ `/order`) + ghost pill `See how it works` (→ `#how-it-works`), each min-height **52px**, padding `14px 32px`, 16px semibold. At 360px they stack full-width up to max 340px, centred, 12px gap — never squeezed side by side, never touching the screen edges (20px page padding).
+5. Small descriptive link under the actions: `Somali meher invitations in Mogadishu` (→ `/somali-meher-invitations`, the §10.4 in-content link), 15px semibold emerald, min-height 44px tap area.
+6. Trust row, centred, wrapping as needed: `Your invitation, only for you` · `Payment secure` · `No one leaves until paid` — 15px semibold, gold icons 18px, gaps 10px × 26px. At 360px a 2 + 1 wrap is fine and centred; items never clip.
+7. Hairline divider (border colour, max-width 560px, centred), then the wallet row **moved inside the hero** as its closing line: small muted label `Sooryo paid on` above three centred chips `EVC Plus · Hormuud`, `eDahab · Somtel`, `Jeeb · Somnet`. The chips are no longer an orphaned left-aligned row floating between hero and How It Works (today's `wallet-row-inline` on the homepage is retired; the SEO pages keep their inline wallet row).
+
+**Hero frame and spacing (exact targets, developer tunes ±8px for optical balance, checker measures the joins):**
+
+- Content column max-width **880px** centred inside `.wrap-wide` (1180px). Copy never stretches to the full 1180px — the empty right column is designed away, not left as white space.
+- Padding: **1280px:** `88px` top / `76px` bottom. **768px:** `72px` / `64px`. **360px:** `44px` / `52px`. Side padding 20px phone, 24px above.
+- Vertical rhythm inside: eyebrow→H1 18px, H1→paragraph 24px, paragraph→actions 32px, actions→small link 6px, link→trust row 22px, trust→divider 34px, divider→wallet label 26px, label→chips 12px.
+- Background keeps the premium feel without pointing at a missing right column: white → pale-emerald vertical gradient, the soft emerald/gold radial glows **recentred** (emerald top-centre-left, gold top-centre-right, symmetric around the copy), the faint pattern overlay kept at the same low opacity, one hairline bottom border. No arch shape, badge, or QR artwork returns in the hero in any form.
+- First screen check: at 360×740 and 768×1024 the eyebrow, full H1, paragraph, and both CTAs are visible without scrolling; the trust row/wallet may sit just below the fold on the phone. The hero never feels like a short stub above a long empty band — total hero height is driven by the copy stack above, nothing else.
+
+### 11.4 Cleaned homepage — section order, joins, rhythm (better looking overall)
+
+**Signed-out order (only these):** top nav (§11.7) → hero (§11.3) → How It Works (`#how-it-works`, pale) → Guest Journey (white) → Designs (`#designs`, pale) → Payment Secure (white) → Invitation finder band (`#open-invitation`) → FAQ (pale) → closing CTA band → public footer (§11.8). Zero weddings, zero wedding data, no admin anything (§9.8 unchanged).
+
+**Signed-in admin order:** identical, with **Weddings Coming Up inserted between hero and How It Works** (§11.6) and admin nav/footer. Marketing copy is byte-identical signed-in and signed-out (no cloaking, §9.5 stands).
+
+**Join cleaning (the "clean it" order, applied to the whole page, not only the hero):**
+
+- One section rhythm: `.section` padding **72px** desktop / **60px** tablet (≤960px) / **48px** phone (≤560px), top and bottom, every section. No section carries extra one-off top padding to compensate for a removed neighbour; the finder section's inline `paddingTop: 0` is replaced by the standard rhythm with the finder band's own margin removed, so Payment Secure → finder → FAQ spacing matches every other join.
+- Pale/white alternation stays exactly as ordered above; two pale sections never touch, and the hero's pale gradient flows into How It Works' pale band separated only by the hero hairline + wallet row — the join reads as one designed surface, not a seam.
+- **One closing band, not two.** Today the emerald CTA band and the ContactBand stack as two near-identical bands. The homepage keeps **one**: eyebrow `Start Today`, H2 `Your meher, your guests, one personal link each.`, the existing line, `Order for your meher` + `Open my invitation` buttons, and — only when `CONTACT_PHONE` is set (§10.7) — the `Call or WhatsApp: <number>` line with its buttons inside the same band. With no phone set, no empty contact band renders on the homepage. The three SEO pages and `/order` keep their own contact band unchanged.
+- Headings/lede spacing uniform: eyebrow→H2 14px, H2→lede 14px, lede→cards 40px desktop / 32px phone. Card grids keep §8.5 radius/shadow; no card row leaves a lone orphan card stretched full-width at 768px (journey 6 = 3×2 or 2×3, secure 4 = 2×2, designs 4 = 2×2 at tablet, 4-across desktop, 1 column phone).
+- No empty gaps anywhere: no blank band taller than the standard section padding, no double borders at joins, no section whose only content is spacing. Checker screenshots the full homepage at 360/768/1280 signed-out and signed-in and eyeballs every join — "looks intentional" is a pass/fail item (§11.11), not a vibe.
+
+### 11.5 Admin is never public — sign-in separate, typed address only
+
+**The rule:** no public page shows, links to, or names Admin or sign-in. Public pages are `/`, `/order`, `/somali-meher-invitations`, `/meher-invitation-designs`, `/guest-sooryo-payment`, and the guest invitation `/invite/<token>`. On all of them, for signed-out, checking, and not-admin viewers:
+
+- No `Admin` word, `Admin sign in`, `Sign in`, `Sign in with Google`, or sign-up/account wording in nav, footer, body copy, buttons, aria-labels, or visible text. (The FAQ rewording that this forces is §11.9.)
+- No link or button to `/admin`, `/door`, `/payments`, or `/invitations`, and no prefetch of those routes. Public nav prefetches public routes only (§9.8 stands).
+- No admin-shaped placeholder while auth is `checking`: nav skeleton matches the public nav's shape (§11.7), hero and body are already final. A signed-in admin's chrome replacing public chrome after verification is the only change, and it never moves the hero or body copy.
+- Auth notices never surface on public pages: the session-ended bar and cancelled/check-error notice bar render **only** on `/admin`, `/door`, `/payments` (today they can appear on `/` and the SEO pages — that ends). If a session ends while Admin is on a public page, the chrome simply returns to public; the plain sign-in-ended line waits for him on the next typed admin address, with work preserved per §9.2.
+- One deliberate exception, invisible to the public: a **not-admin** Google account (someone already signed in with the wrong account) sees a quiet ghost `Sign out` in the nav (§11.7) so they are not trapped. It is not an admin button, offers no sign-in, and a signed-out visitor never sees it.
+
+**How Admin signs in now — separate, by typed address:**
+
+- Admin types **`casuumad.com/admin`** (or opens his bookmark/home-screen icon). Signed out, that page — and only that page family — shows the gate card: `Admin sign in`, `Sign in with Google… Only approved admin emails can enter.`, `Sign in with Google` button, guests line. Google sign-in only, no password/email field, no create account (§9.2 unchanged). Persistent session unchanged: sign in once, stay signed in whole time, refresh/reopen straight in, no sign-in flash.
+- Typed `/door` and `/payments` behave the same with their existing headings (`Sign in to open the door` / `Sign in to see payments`). **Return-to-page is preserved exactly:** sign-in started at `/admin` returns to `/admin` (keeping `#make-invitations` when the typed address carried it), `/door` → `/door`, `/payments` → `/payments`. No sign-in flow ever returns to `/`, because no public page starts one.
+- `/invitations` typed while signed out no longer shows a gate card or `Admin signs in below` (that named Admin to anyone who guessed the address). It shows only the page head (`Wedding invitations`), the line `Guests: open the personal link we sent you.`, and the link finder — zero wedding cards/names/dates, no weddings request. Signed-in admin sees the invitations-only page as §1. Admin reaches it from the admin nav after signing in at `/admin`.
+- Not-admin, cancelled, check-failed, and session-ended states keep their §9.6 plain lines, but only on the typed admin addresses. Wrong-email sign-out-and-retry happens there, never on a public page.
+- Technical files are not "showing the admin page": `robots.txt` still disallows `/admin` `/door` `/payments` `/invitations` `/invite/` `/api/` (§10.6 — removing the disallows would invite indexing, the opposite of hiding), private routes keep `noindex, nofollow`, and the sitemap still lists only the five public URLs. `/invitations` metadata description loses its `admin signs in with Google` wording → `Wedding invitations. Guests open their personal link.` Admin/Door/Payments metadata stays generic and noindexed (§9.9).
+
+### 11.6 Signed-in admin — full tools, same cleaned homepage
+
+- **Nav:** admin nav (§11.7) — Invitation, Order, Door, Payments, Make invitations, Admin — on every page except the guest invitation (guest chrome + slim admin preview bar, §9.3, unchanged). Admin links appear only after server verification, never during `checking`.
+- **Homepage:** the cleaned public homepage plus **Weddings Coming Up** between hero and How It Works: eyebrow `Weddings Coming Up`, H2 `Different weddings, each one its own`, existing lede, wedding cards + detail modal + route + switcher as today, permanent four exactly once beside Admin-added weddings, skeleton cards while loading, plain load-error line, never a fake-empty list. Its section padding follows §11.4 rhythm (no extra gap under the hero wallet row).
+- **No Welcome-back card anywhere.** Sign out stays reachable: footer Admin column gains a `Sign out` button (all widths, §11.8), and Admin/Door/Payments/Invitations keep their signed-in email + Sign out bars (§9.2). Signing out lands on the public homepage with public chrome; Back/refresh/direct admin addresses stay signed out with no admin data (§9.2 stands).
+- Admin email is shown only on admin surfaces and the guest-preview bar — never in homepage hero/body.
+
+### 11.7 Top navigation redesigned — necessary pages only, sizes on point
+
+**Public nav set (necessary pages, nothing else).** Brand (→ `/`, aria-label `Casuumad home`) plus:
+
+| Width | Links shown, in order |
+|---|---|
+| Phone ≤640px (incl. 360) | Brand · `Designs` · `Order` |
+| Tablet 641–1023px (incl. 768) | Brand · `Home` · `Invitations` · `Designs` · `Order` |
+| Desktop ≥1024px (incl. 1280) | Brand · `Home` · `Invitations` · `Designs` · `Sooryo` · `Order` |
+
+`Home` → `/`, `Invitations` → `/somali-meher-invitations`, `Designs` → `/meher-invitation-designs`, `Sooryo` → `/guest-sooryo-payment`, `Order` → `/order`. On the phone the brand **is** the Home link (labelled for screen readers), which is what buys room for bigger type in one row; Invitations/Sooryo are reached on the phone via the hero link, homepage sections, and footer. No Admin, Door, Payments, admin-Invitations, or Sign-in item exists in the public nav at any width — not hidden, not in a menu (there is no hamburger, no bottom bar; top nav only).
+
+**Sizes (exact — checker measures computed px at 360/768/1280):**
+
+| Element | 360px phone | 768px tablet | 1280px desktop |
+|---|---|---|---|
+| Bar inner padding | `10px 16px` | `12px 24px` | `14px 24px` (max-width 1180px) |
+| Bar height (approx.) | 68px | 76px | 82px |
+| Brand tile | 38×46px | 44×52px | 46×54px |
+| Brand name `Casuumad` (serif 700) | 23px | 27px | 28px |
+| Brand sub-line | hidden | 10px, letter-spacing 0.30em | 10px, letter-spacing 0.30em |
+| Link font (sans 600) | **16px** | **17px** | **17px** |
+| Link padding | `10px 14px` | `11px 18px` | `12px 20px` |
+| Link min-height (tap target) | **48px** | **48px** | **50px** |
+| Gap between links | 6px | 6px | 8px |
+
+- One row at every width, never wrapping, never scrolling sideways, never crowding the brand: brand left, links right, `justify-content: space-between`, min 16px clear space between brand block and first link at 360px.
+- Link style: ink text, pill radius 999px, transparent border; hover = pale-emerald fill; **active page** = pale fill + deep-emerald text + 2px gold dot/underline cue (not a second filled pill competing with Order); `Order` is the one filled emerald pill (white text, soft shadow) at every width, deepening with a gold focus/active ring on `/order` itself. Focus-visible ring on every link (§8.6), press feedback per §8.1, sticky frosted-glass bar with shadow only after scroll (§8.4).
+- `checking` skeleton: brand real, link-shaped skeletons matching the public set for that width (same heights/widths, no sign-in-shaped pill), so public → resolved-public shifts nothing.
+- Not-admin: public set as above plus a quiet ghost `Sign out` (16px, min-height 48px, no fill) after Order; on the phone it replaces `Designs` if space requires — Order and brand never move. Signed-out visitors never see it (§11.5).
+
+**Admin nav (signed-in only) — same bigger sizing, honest fit:**
+
+- Links: `Invitation` · `Order` · `Door` · `Payments` · `Make invitations` · `Admin`, active pill per §8.2, admin links in ink (the muted/small admin styling is retired).
+- **Desktop ≥1024px:** brand full (tile 46×54, name 28px, sub-line shown), links 16px/600, padding `11px 16px`, min-height 48px, gap 6px, one row.
+- **Tablet 768px:** brand tile 42×50 + name 25px, sub-line hidden; links **15px**/600, padding `10px 12px`, min-height 46px, gap 4px, one row, no overflow. Font never drops below 15px to make it fit — padding gives first.
+- **Phone 360px:** six admin links at readable size cannot share one row with the brand, and shrinking them is exactly what the user rejected. So: brand tile 38×46 + name 23px left; the six links form a **horizontally scrollable strip** to its right (font 15px/600, padding `10px 14px`, min-height 48px, gap 6px, scroll-snap, soft fade at the strip's right edge, active link scrolled into view on load). The strip scrolls inside the bar — the page itself never scrolls sideways, bar height stays ~68px, every target ≥48px tall. This strip is admin-only; the public nav never scrolls.
+- Guest nav keeps brand-only (not a link) + `Your invitation` pill, resized to match: pill 15px/600, padding `10px 18px`, min-height 48px; brand sizes as public per width.
+
+### 11.8 Footer cleaned — no Admin column in public
+
+- **Public footer:** brand + tagline + phone line (only when `CONTACT_PHONE` set) · **Product** column (Somali meher invitations, Meher invitation designs, Guest sooryo payment, How it works) · **Start** column (`Order for your meher`, `Open my invitation` → `/#open-invitation`, `See the designs` → `/#designs`). The Admin column and its `Admin sign in` link are deleted. Grid rebalances to three columns (`1.5fr 1fr 1fr` ≥860px, gap 40px; stacked phone, gap 32px) so no empty fourth column or lopsided white space remains. Footer links 16px, min-height 44px, column headings 12px letterspaced emerald. Base line `© <year> Casuumad · Mogadishu, Somalia` unchanged.
+- **Admin footer:** Product + Pages + Admin columns as today (Make invitations, Door check-in, Payments, Admin) **plus `Sign out`** button in the Admin column (§11.6), same link sizing.
+- **Guest footer:** unchanged — brand, benefit line, base line, no links.
+
+### 11.9 Copy, FAQ, SEO/schema consistency after hiding Admin
+
+- **FAQ decision: reword, do not keep.** The shared answers that name the admin are rewritten once in the shared content source so visible FAQ, `FAQPage` schema, and llms files stay word-for-word identical (§9.9/§10.5 rule):
+  - `Do guests need to sign in?` → `No. Guests open their personal link — no account, no password.` (homepage + every page reusing it)
+  - `Do guests need an account or password?` → `No. Guests open the personal link we sent them — no account, no password.`
+  - `What if a guest loses their invitation link?` → `Ask the couple to resend that guest's personal link. The same link holds their door pass and their sooryo, safe in their hands.` (body copy repeating this line follows the same wording)
+  - llms key fact → `Guests need no account and no password; they open their personal link.`; llms closing line → `Guest invitation links are private and are not for citation. Please cite only the public pages above.`
+- Bump the honest content-change date (`CONTENT_UPDATED`) for the sitemap `lastModified` — this is a real copy change (§10.8).
+- Homepage title/description/OG, the five public pages' metadata, Organization/WebSite/Service schema: unchanged (none named Admin). `FAQPage` schema regenerates from the reworded answers — schema must match visible text exactly, nothing invisible, no admin/sign-in claim in structured data.
+- Benefit copy exact everywhere money is mentioned: `Payment secure.` · `No one leaves until paid.` · `No one leaves with 2 people's money.` · `The family holds the money safely until we pay the guests ourselves.` Never `payment locked`, never `sample`, never instant/automatic payment, no prices/ratings/counts invented (§9.0/§10.3 honesty stands). Only `casuumad.com` is shown as the site's address anywhere public (§10.1).
+- Homepage HTML weight should drop (two sections + gate island gone); checker notes before/after HTML KB in the §10.9 report rather than claiming a number unmeasured.
+
+### 11.10 States summary (who sees what, after §11)
+
+| Viewer | `/` homepage | Nav | Footer | Typed `/admin` `/door` `/payments` |
+|---|---|---|---|---|
+| Checking | Full cleaned homepage, final copy | Public skeleton (§11.7) | Public | Skeleton gate card, no data, no sign-in flash |
+| Signed-out | Full cleaned homepage, zero weddings | Public set, no sign-in | Public, no Admin column | Gate card + Google sign-in, return-to-page |
+| Not-admin | Full cleaned homepage, zero weddings | Public set + quiet Sign out | Public | `This email is not an admin.` + Sign out path |
+| Admin | Cleaned homepage + Weddings Coming Up | Admin nav | Admin footer + Sign out | Straight in, persistent session |
+| Guest `/invite/<token>` | — (own invitation only) | Brand only + `Your invitation` | Link-free guest footer | — |
+
+### 11.11 Acceptance checklist — addendum (Agency 3 checker; continues §10 numbering)
+
+**The two sections gone**
+119. [ ] Signed-out `/` at 360/768/1280: no Admin sign-in card, no `Sign in with Google`, no guests-sign-in line, no green arch hero-art, no `Checked in`/`Sooryo · Paid` floating badges, no hero QR cards, no hero caption — in the rendered page and in view-source HTML.
+120. [ ] Signed-in admin `/`: same two sections absent, including no `Welcome back` card; hero identical to signed-out hero; Weddings Coming Up present below the hero with all weddings (permanent four exactly once).
+121. [ ] `checking` (throttled): hero is final copy from first paint — no gate skeleton, no arch skeleton, no layout shift when auth resolves; not-admin homepage identical to signed-out.
+122. [ ] Dead code grep: homepage imports no `GateCard`/`ArchArtwork`/`QrArt`; `showAdminCard` and the Welcome-back branch deleted; `.hero-side`/`.hero-art`/`.arch-card`/`.float-badge`/`.hero-caption` CSS gone (or each survivor justified by a live non-homepage user); no `display:none`/commented-out copy of either section; no public link to `#admin-sign-in`.
+
+**Cleaned homepage looks intentional**
+123. [ ] Hero composition per §11.3 at 360/768/1280 (screenshots): one centred column ≤880px, eyebrow with both gold rules, three-line H1, 680px paragraph, centred CTAs (stacked ≤340px at 360), small Invitations link, trust row, hairline, `Sooryo paid on` + three wallet chips inside the hero; background glows recentred; no empty right column, no orphaned wallet row.
+124. [ ] Section order + joins per §11.4 signed-out and signed-in: uniform 72/60/48px rhythm, pale/white alternation unbroken, finder join matches other joins, exactly one closing CTA band (phone line inside it only when a number is set, no empty contact band), no blank band or double border anywhere; full-page screenshots at 360/768/1280 eyeballed join by join.
+125. [ ] No horizontal overflow at 360/768/1280 (`scrollWidth <= innerWidth`) on `/` signed-out and signed-in; H1/CTAs/trust/wallet never clip; tap targets ≥44px (hero CTAs 52px); focus rings visible; `prefers-reduced-motion` respected (§8).
+
+**Admin never public; sign-in separate**
+126. [ ] Signed-out sweep of `/`, `/order`, the three SEO pages, and a guest invite link: the words `Admin`/`Sign in`/`Sign in with Google` appear nowhere visible (nav, footer, body, aria-labels); no link/button to `/admin` `/door` `/payments` `/invitations`; no prefetch of those routes in the network log.
+127. [ ] Public footer has Product + Start columns only, three-column balance, no Admin column, no empty column space; admin footer keeps Pages/Admin columns + working Sign out; guest footer link-free.
+128. [ ] Typed `casuumad.com/admin` signed out: gate card with Google sign-in (no password/email field); sign-in returns to `/admin` (and keeps `#make-invitations` when typed); typed `/door` and `/payments` likewise return to themselves; no sign-in flow returns to or starts from `/`.
+129. [ ] Persistence unchanged: sign in once at `/admin`, refresh/reopen `/admin` `/door` `/payments` `/` — straight in, admin nav + Weddings Coming Up on `/`, no sign-in flash; sign out (footer or admin page) → public homepage/chrome, Back/refresh/typed admin addresses stay signed out, no admin data.
+130. [ ] `/invitations` signed out: head + guests line + finder only — no gate card, no `Admin signs in below`, zero wedding cards/names/dates, no weddings request; signed-in admin sees the invitations-only page (§1); finder still opens a valid guest link.
+131. [ ] Not-admin account: public pages show public chrome + quiet nav Sign out only; typed `/admin` shows `This email is not an admin.` + sign-out path; cancelled sign-in and session-ended notices appear only on typed admin addresses, never on `/` or SEO pages.
+132. [ ] Data gate unbroken (§9.8): signed-out `/` shows zero weddings and fires no weddings request; `GET /api/weddings` signed-out → 401, non-admin → 403; guest link opens only that guest's invitation with guest chrome, full guest flow unchanged.
+
+**Navigation redesigned, sizes on point**
+133. [ ] Public nav sets per §11.7: 360px = Brand · Designs · Order; 768px = Brand · Home · Invitations · Designs · Order; 1280px = Brand · Home · Invitations · Designs · Sooryo · Order. One row, no wrap, no sideways scroll, no hamburger; Order is the filled emerald pill; active page cue distinct from Order.
+134. [ ] Measured nav sizes match §11.7 table at 360/768/1280 (computed font-size, padding, min-height, brand tile/name): links 16/17/17px, targets ≥48px, brand name 23/27/28px; nothing in the nav renders at the old small sizes (no 0.68–0.95rem nav text).
+135. [ ] Admin nav signed-in: desktop/tablet one row at 16/15px with ≥46px targets and no overflow at 768/1280; phone 360px brand + scrollable link strip (15px, ≥48px targets, active link in view, page itself no sideways scroll); all six admin links reachable and working at every width.
+136. [ ] Checking-state nav skeleton matches public nav shape per width (no sign-in-shaped pill); public → admin chrome swap moves no hero/body content; guest nav pill resized (15px, ≥48px) with brand-only chrome.
+
+**Copy / SEO consistency**
+137. [ ] FAQ answers reworded per §11.9 everywhere they appear; visible FAQ, `FAQPage` schema, and llms files word-for-word identical; schema validates with no admin/sign-in claim; sitemap `lastModified` reflects the copy change; sitemap still exactly five public URLs, robots disallows unchanged, private routes `noindex`.
+138. [ ] Honesty sweep on all public pages: benefit lines exact, no `payment locked`, no `sample`, no instant/automatic claim, no invented price/rating/count/phone; only `casuumad.com` shown as the address; homepage HTML KB before/after recorded.
+139. [ ] Regression: §§5–10 checklists still pass as amended by §11.1 — multi-wedding separation, cross-wedding rejection, invitations survive refresh, couple inset, WhatsApp photo+link, door states, payments 5-minute timers/Mark paid, Get paid open/close, order flow, SEO pages, §8 smoothness; checker report separates **built**, **verified live**, **still pending**, with 360/768/1280 screenshots of homepage (signed-out + signed-in) and nav measurements attached.
+
+---
+
+## 12. Four designs on the homepage, big and colours on point (2 Jan 2027)
+
+User's words: *"Maroon, ivory gold, blush rose, midnight. These designs should also have these colours on point."* · *"Our designs should be on the photo [homepage]. So people can see the samples better."* ("Samples" is his word in conversation only — the word **sample** never appears on the site, §9.0/§11.9.)
+
+**Plain meaning:** the four invitation designs are the product, so they move up the homepage into a proper showcase directly under the hero — big, clear, full design photos in their true colours — taking over the visual role of the green arch hero-art removed in §11.2. The arch does **not** come back into the hero (§11.3 stands); the showcase is its own section below it. Each design's named colour must actually be the colour in its photo.
+
+### 12.1 Design file mapping (verified in code, 2 Jan 2027)
+
+Source of truth today: `DESIGNS` in `src/lib/public-content.ts` (keys/photos/names/blurbs), rendered by `DesignGrid` in `src/components/PublicPage.tsx`, used on the homepage `#designs` section and `/meher-invitation-designs`. The photo files are not in `public/designs/` (empty) — they are base64 in `src/lib/asset-data.ts`, served at the `/designs/…` paths below. Order preselect (`/order?design=<key>`, `src/app/order/page.tsx`) uses the same keys.
+
+| # | Design (card name) | Key | Photo path | Intrinsic size today | Colour in the file today |
+|---|---|---|---|---|---|
+| 1 | Maroon | `maroon` | `/designs/design-maroon.webp` | 800×1422 | **Emerald green / cream / gold — not maroon** |
+| 2 | Ivory Gold | `ivory-gold` | `/designs/design-ivory-gold.webp` | 800×1000 | Ivory + gold, with deep burgundy roses |
+| 3 | Blush Rose | `blush-rose` | `/designs/design-blush-rose.webp` | 800×1422 | Blush pink + cream + gold ✓ |
+| 4 | Midnight | `midnight` | `/designs/design-midnight.webp` | 800×1422 | Midnight navy + gold ✓ |
+
+Card order on the homepage is the user's order: **Maroon · Ivory Gold · Blush Rose · Midnight**, everywhere the four appear together.
+
+### 12.2 Two asset blockers — clean, colour-true photos required (read first)
+
+Designer inspected the four actual files. Both problems are in the photos themselves; **no CSS, filter, tint, crop, overlay, or relabelling may be used to fake a fix**, and the showcase does not pass acceptance until both are fixed at the asset level:
+
+1. **Maroon is not maroon.** `design-maroon.webp` is an emerald-green design (green drapes, green name lettering, cream/gold), while its card blurb already claims "Deep maroon…". The Maroon card must show a genuinely deep-maroon design — maroon is the dominant colour of the photo, not a small accent. This needs a replacement photo (re-generated/re-exported in maroon, same premium style), saved under the same filename/key so order preselect and links do not change. Until it lands, nobody claims the colours are on point, and the blurb must not describe a colour the photo does not show.
+2. **All four photos have wedding details baked into the image** — couple names, a date, and a venue/hall line are printed in every file (the midnight file even prints a duplicated name). A public showcase shows **design photos only: no couple names, no dates, no venues, no hashtags, no wedding data in the image or beside it** (§9.8/§10.3 honesty + gate). The four showcase photos must be clean design-only versions: same colourway and layout quality, with the name/date/venue areas left as clean design space (or generic invitation wording with no names/date/venue). Cropping the text out is not acceptable — it would cut the design unevenly per card and hide the real layout couples are choosing.
+
+**Clean asset requirements (all four):** uniform aspect **800×1422** (matching three of today's files; Ivory Gold is re-exported tall, never stretched from 800×1000), sRGB, WebP, each ≤ ~220 KB, no baked names/dates/venues/hashtags, dominant colour = the named colourway (§12.4). Filenames, keys, and card names stay exactly as §12.1. If clean assets are not ready when the layout is built, the developer builds the section and reports it as **layout built, assets pending** — checker marks §12 acceptance failed on items 140–141, not passed on intention.
+
+### 12.3 Placement and section order (supersedes §11.4 order/alternation)
+
+The existing lower Designs section is **moved, not duplicated**: the four designs appear exactly once on the homepage, in the new showcase. The old position (between Guest Journey and Payment Secure) closes up with no gap.
+
+**Signed-out order:** top nav (§11.7) → hero (§11.3, unchanged) → **Designs showcase (`#designs`, white)** → How It Works (`#how-it-works`, pale) → Guest Journey (white) → Payment Secure (**pale** — flipped from §11.4 so pale/white alternation never breaks) → Invitation finder band (`#open-invitation`, white) → FAQ (pale) → one closing CTA band (§11.4) → public footer (§11.8).
+
+**Signed-in admin order:** hero → Weddings Coming Up (§11.6) → Designs showcase → then identical to signed-out. Marketing copy/photos byte-identical in both states (no cloaking); the showcase is server-rendered public content, fetches no wedding/guest/order data, and renders identically while auth is `checking` (zero layout shift when chrome resolves).
+
+- The `#designs` anchor stays on the moved section, so footer `See the designs` and any `/#designs` link land on the showcase.
+- The showcase section background is **white**, not pale emerald: a tinted band behind ivory/blush photos shifts how their colours read. Cards are white with the standard border/shadow (§8.5); the photo itself carries the colour.
+- Section rhythm per §11.4 (72px desktop / 60px tablet / 48px phone), heading spacing uniform (eyebrow→H2 14px, H2→lede 14px, lede→cards 40px desktop / 32px phone).
+
+### 12.4 Colour accuracy — "on point", measurable
+
+- **Dominant colour per card:** Maroon = deep maroon (dark red) dominant; Ivory Gold = ivory/cream dominant with gold; Blush Rose = blush pink dominant; Midnight = midnight navy dominant with gold. A viewer naming the colour from the photo alone, without reading the card title, gets the card's name.
+- **No colour shifting anywhere in the chain:** no CSS `filter`, `opacity`, `mix-blend-mode`, gradient/emerald overlay, or tinted frame over the photo; no hover effect that recolours it (hover = §8 lift/shadow only, photo pixels unchanged). The thin gold-soft border sits outside the photo edge, never over it.
+- **Image delivery preserves colour:** optimizer quality **q=90** for showcase images (today's q=75 in `DesignGrid` is retired for these), correct `srcSet`/`sizes` per §12.5 so phones are not served a muddy upscale, sRGB end to end. Checker compares rendered card colours against the source files side by side (§12.7) — maroon must read maroon, blush must not read grey/beige, midnight must not read black, ivory must not read yellow/grey.
+- **Colour chip per card** as a label aid under the photo, beside the name: a 14px round swatch (two-tone split for Ivory Gold) — Maroon `#641220`, Ivory `#F7F0DC` + Gold `#C9A227`, Blush Rose `#E3A6B0`, Midnight `#101E3C`. The chip supports the photo; it never substitutes for it, and if chip and photo disagree the photo is wrong (§12.2), not the chip.
+- **Blurbs tell the truth about the photo** (one line each, colour-first): Maroon — "Deep maroon and gold — the classic meher look." · Ivory Gold — "Soft ivory with gold, light and elegant." · Blush Rose — "Blush pink roses for a gentle, romantic invitation." · Midnight — "Midnight blue and gold, calm and premium." (Maroon/Ivory blurbs updated in the shared content source so homepage, designs page, schema, and llms files stay identical, §10.5.)
+
+### 12.5 Showcase layout and sizes — big enough to see properly
+
+**Section head (centred):** eyebrow `Invitation Designs` → H2 `Four designs, <em>colours on point</em>` → lede `Maroon, Ivory Gold, Blush Rose or Midnight — see each design big and clear, in its true colours. Choose one, or bring your own design photo: we add each guest's name and the two scans.` Below the grid, centred: `See meher invitation designs` → `/meher-invitation-designs` (existing link, kept).
+
+**Cards:** photo on top, then colour chip + name (serif, ~1.55rem), one-line blurb, and `Order this design` ghost button → `/order?design=<key>` (preselects that design, existing behaviour). **The whole photo is also a link to the same order URL** (aria-label `Order the Maroon design`, etc.), min tap area = the photo itself; button min-height 48px. No other text on the card — no names, dates, venues, prices.
+
+**Photo frame — full design, never cropped:** today's `.design-arch` frame (`aspect-ratio: 4/4.6`, `object-fit: cover`, arch radius) crops the tall photos heavily and is retired for the showcase. New frame: `aspect-ratio: 800/1422`, `object-fit: contain`, radius 20px, photo fills the frame edge to edge when the clean uniform assets land. If an interim non-uniform file is ever shown, it letterboxes on white — never stretched, never cropped, never arch-masked. The same no-crop/no-filter rules apply to `DesignGrid` on `/meher-invitation-designs` (shared component, homepage uses the larger showcase sizing; the designs page keeps its grid but shows the same clean photos uncropped).
+
+| Width | Grid | Card / photo width (target, checker measures) | Photo height |
+|---|---|---|---|
+| Phone 360px | 1 column, gap 28px, card max-width 400px centred, padding 14px | photo ≈ **292px** wide (≥285px) | ≈ 519px |
+| Tablet 768px | 2×2, gap 24px, padding 16px | photo ≈ **320px** wide (≥310px) | ≈ 569px |
+| Desktop 1280px | 4 across, gap 24px, showcase wrap max-width **1320px** (padding 24px), card padding 12px | photo ≈ **268px** wide (≥260px) | ≈ 476px |
+
+- Phone is one big design at a time, full width — never 2-across thumbnails, never a carousel hiding three designs off-screen. Scrolling past four big photos is the point: each colour is seen properly.
+- No card is ever narrower than the table at its width; if a breakpoint change is needed, columns give before photo width does. Grid breakpoints: 1 column <640px, 2 columns 640–1079px, 4 columns ≥1080px (existing `DesignGrid` breakpoints, with showcase wrap/padding above).
+- Images reserve their aspect box (`width`/`height` attributes matching 800×1422) so loading causes zero CLS; `loading="lazy"` + `decoding="async"` (showcase sits below the hero; hero text stays LCP), `srcSet` 384w/640w/800w at q=90 with `sizes` matching the table (≈292px phone, ≈320px tablet, ≈268px desktop) so each width gets a sharp, colour-true file.
+- Press/hover/focus per §8: smooth lift, visible focus ring on photo link and button, `prefers-reduced-motion` respected; no square hover layer (§8.1).
+
+### 12.6 Public-safe and gate rules (unchanged, restated for this section)
+
+- Signed-out homepage shows the four design photos and **zero** wedding data: no couple names, venues, dates, guest counts, or wedding cards in the showcase, its HTML, alt text, aria-labels, filenames, or network requests. Alt text stays colourway-only (`Maroon meher invitation design`, etc.). The showcase must not import or fetch wedding data — it renders from the shared `DESIGNS` content only, so the §9.8 data gate (zero weddings signed out, `GET /api/weddings` 401) is untouched.
+- No `sample`, no `Admin`/`Sign in` wording, no price, no rating/count claims anywhere in the section (§11.5/§11.9 stand). Only `casuumad.com` shown as the address.
+- Signed-in admin sees the identical showcase (plus Weddings Coming Up above it, §12.3); guest invitation pages are unchanged.
+
+### 12.7 Acceptance checklist — addendum (Agency 3 checker; continues §11 numbering)
+
+**Assets and colours**
+140. [ ] The four served files at `/designs/design-maroon.webp`, `design-ivory-gold.webp`, `design-blush-rose.webp`, `design-midnight.webp` are clean design-only photos: no couple names, dates, venues, or hashtags baked into any image (checker opens each file full-size), uniform 800×1422, sRGB, ≤ ~220 KB each; filenames/keys unchanged, `/order?design=<key>` preselect still works for all four.
+141. [ ] Colour truth, photo by photo: Maroon file is dominantly deep maroon (not emerald/green), Ivory Gold dominantly ivory+gold, Blush Rose dominantly blush pink, Midnight dominantly midnight navy+gold. Naming each colour from the photo alone matches its card name; card blurbs and colour chips (§12.4) agree with the photos.
+142. [ ] No colour shifting in delivery: computed styles on showcase images show no `filter`/`opacity`/blend/overlay; optimizer requests use q=90 with the §12.5 `srcSet`/`sizes`; side-by-side screenshots of rendered cards vs source files at 360/768/1280 show the same maroon/ivory/blush/midnight (no grey blush, black midnight, yellow ivory, or green maroon), including on hover.
+
+**Showcase on the homepage**
+143. [ ] Signed-out `/`: showcase is the first section under the hero (order per §12.3), white background, `#designs` anchor lands on it; the four designs appear exactly once on the page (old lower section gone, no duplicate grid, no gap where it was); pale/white alternation unbroken down the whole page (Payment Secure now pale).
+144. [ ] Signed-in admin `/`: hero → Weddings Coming Up → identical showcase → rest identical; `checking`/not-admin homepage shows the final showcase from first paint with zero layout shift when auth resolves; hero still has no arch art, badges, QR cards, or sign-in card (§11.2/§11.3 unbroken).
+145. [ ] Full design visible, uncropped: every photo shows its complete design top to bottom (no `object-fit: cover` crop, no arch mask, no stretch) at 360/768/1280; frame aspect 800/1422; images load with zero CLS (reserved aspect box).
+146. [ ] Sizes measured (computed px): phone 360px = 1 column, photo ≥285px wide; tablet 768px = 2×2, photo ≥310px wide; desktop 1280px = 4 across, photo ≥260px wide; card order Maroon · Ivory Gold · Blush Rose · Midnight at every width; name/blurb/chip/button present per card, button ≥48px.
+147. [ ] Tap targets work: tapping each photo and each `Order this design` button opens `/order` with that design preselected; `See meher invitation designs` opens `/meher-invitation-designs`, where the same four clean photos show uncropped and colour-true; focus rings visible, press feedback smooth, reduced-motion respected.
+148. [ ] No horizontal overflow at 360/768/1280 (`scrollWidth <= innerWidth`) signed-out and signed-in; full-page screenshots at the three widths eyeballed join by join (hero→showcase→How It Works especially) — the showcase reads as the page's visual centrepiece, not an afterthought, and no blank band or double border appears at any join.
+
+**Public-safe / regression**
+149. [ ] Zero wedding leak: signed-out homepage HTML, alt/aria text, and network log contain no couple names, venues, dates, or wedding data from the showcase; no weddings request fires; `GET /api/weddings` signed-out → 401, non-admin → 403 (§9.8); guest link flow unchanged.
+150. [ ] Honesty sweep on the section and page: no `sample`, no `Admin`/`Sign in`, no price/rating/count, benefit lines exact where money is mentioned, only `casuumad.com` shown; visible copy, schema, and llms files identical for design names/blurbs; sitemap still five public URLs, robots/`noindex` unchanged.
+151. [ ] Regression: §§5–11 checklists still pass as amended by §12.3 (gate, guest flow, door/payments, nav sizes, order flow incl. bring-your-own design photo, SEO pages, §8 smoothness); homepage HTML KB and image weight before/after recorded (§10.9); checker report separates **built**, **verified live**, **still pending** — with clean-asset state (§12.2) named explicitly, never claimed done on layout alone.

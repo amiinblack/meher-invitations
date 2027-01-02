@@ -10,7 +10,9 @@ import { WeddingCards, WeddingCardsSkeleton, useWeddings } from "./WeddingInvita
  */
 export default function AdminWeddingsSection() {
   const auth = useAuth();
-  const { allWeddings, loaded, error, now } = useWeddings();
+  const { allWeddings, loaded, error, now } = useWeddings({
+    enabled: auth.status === "admin",
+  });
 
   if (auth.status !== "admin") return null;
 

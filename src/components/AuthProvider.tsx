@@ -14,7 +14,7 @@ import { readJson, type JsonResult } from "@/lib/http";
  * back tomorrow: straight in, until Admin deliberately signs out.
  *
  * Five states, exact:
- *  checking   stored session being read — skeletons only, no sign-in flash
+ *  checking   stored session being read — public chrome final, no sign-in flash
  *  signed-out no session — public gate
  *  verifying  Google session exists, server admin check in flight
  *  admin      server confirmed an approved admin email (GET /api/admin/me)
@@ -54,13 +54,39 @@ export function useAuth(): AuthContextValue {
   return ctx;
 }
 
-const RETURN_PATHS = ["/", "/admin", "/door", "/payments", "/invitations", "/order"];
+/**
+ * Sign-in is separate (§11.5): it starts only on the typed admin
+ * addresses and returns only to them — never to a public page.
+ */
+const RETURN_PATHS = ["/admin", "/door", "/payments"];
 function safeReturnPath(raw: string | undefined, fallback: string): string {
-  const value = (raw || fallback || "/").trim();
+  const value = (raw || fallback || "/admin").trim();
   const [path, hash] = value.split("#");
-  if (!RETURN_PATHS.includes(path)) return "/";
+  if (!RETURN_PATHS.includes(path)) return "/admin";
   // Keep #make-invitations where practical; drop anything else.
   return hash === "make-invitations" && path === "/admin" ? "/admin#make-invitations" : path;
+}
+
+/**
+ * Honest OAuth-return error (§11.5 + urgent sign-in report): Google /
+ * Supabase can return ?error=…&error_description=… (or the same in
+ * the hash, implicit flow). That must never fail silently — the
+ * real reason is shown, in plain words, wherever the return lands.
+ */
+function oauthReturnError(): string {
+  try {
+    const fromSearch = new URLSearchParams(window.location.search);
+    const fromHash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const get = (k: string) => fromSearch.get(k) || fromHash.get(k) || "";
+    const error = get("error") || get("error_code");
+    const description = get("error_description");
+    if (!error && !description) return "";
+    if (error === "access_denied" || /cancel|denied/i.test(description)) return CANCELLED;
+    const detail = (description || error).replace(/\+/g, " ").trim().slice(0, 300);
+    return `Google sign-in did not finish: ${detail} Please try again.`;
+  } catch {
+    return "";
+  }
 }
 
 const UNAVAILABLE = "Sign-in is not available right now. Please refresh and try again.";
@@ -78,12 +104,19 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
   const [signingIn, setSigningIn] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [sessionEnded, setSessionEnded] = useState(false);
+  /** Notice came from an OAuth error return — always shown (§11.5). */
+  const [oauthError, setOauthError] = useState(false);
 
   const sessionRef = useRef<Session | null>(null);
   const statusRef = useRef<AuthStatus>("checking");
   const verifiedUserRef = useRef<string>("");
   const verifySeq = useRef(0);
   const signingOutRef = useRef(false);
+  const oauthErrorRef = useRef(false);
+  const setOauthErrorBoth = useCallback((v: boolean) => {
+    oauthErrorRef.current = v;
+    setOauthError(v);
+  }, []);
 
   const setStatusBoth = useCallback((s: AuthStatus) => {
     statusRef.current = s;
@@ -98,7 +131,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       for (const k of ["code", "error", "error_code", "error_description", "state"]) {
         if (url.searchParams.has(k)) { url.searchParams.delete(k); changed = true; }
       }
-      if (/access_token|refresh_token|provider_token/.test(url.hash)) {
+      if (/access_token|refresh_token|provider_token|error=|error_code=|error_description=/.test(url.hash)) {
         url.hash = "";
         changed = true;
       }
@@ -167,8 +200,10 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       verifiedUserRef.current = "";
       sessionRef.current = null;
       setEmail("");
-      if (event === "SIGNED_OUT" && !signingOutRef.current) {
+      if (event === "SIGNED_OUT" && !signingOutRef.current && !oauthErrorRef.current) {
         // Signed out in another tab: this tab clears admin data too (§9.2).
+        // An OAuth-error notice is kept: a SIGNED_OUT trailing a failed
+        // Google return must not silently swallow the real reason.
         setNotice("");
       }
       setStatusBoth("signed-out");
@@ -190,11 +225,13 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const supabase = browserClient();
-    // OAuth cancelled/denied at Google returns with ?error=… (§9.6).
-    try {
-      const params = new URLSearchParams(window.location.search);
-      if (params.has("error")) setNotice(CANCELLED);
-    } catch { /* ignore */ }
+    // OAuth cancelled/failed returns with error params (§9.6/§11.5):
+    // surface the real reason, never a silent fail.
+    const returnedError = oauthReturnError();
+    if (returnedError) {
+      setNotice(returnedError);
+      setOauthErrorBoth(true);
+    }
     if (!supabase) {
       setCheckError(UNAVAILABLE);
       setStatusBoth("signed-out");
@@ -265,22 +302,27 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     if (!supabase) { setCheckError(UNAVAILABLE); return; }
     setSigningIn(true);
     setNotice("");
+    setOauthErrorBoth(false);
     try {
-      const target = safeReturnPath(returnTo, window.location.pathname + window.location.hash);
+      let target = safeReturnPath(returnTo, window.location.pathname + window.location.hash);
+      // Typed /admin#make-invitations keeps its hash through sign-in.
+      if (target === "/admin" && window.location.hash === "#make-invitations") {
+        target = "/admin#make-invitations";
+      }
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: { redirectTo: `${window.location.origin}${target}` },
       });
       if (error) {
-        setNotice("Could not open Google sign-in. Please try again.");
+        setNotice(`Could not open Google sign-in: ${error.message} Please try again.`);
         setSigningIn(false);
       }
       // Success: browser leaves for Google and returns to `target`.
     } catch {
-      setNotice("Could not open Google sign-in. Please try again.");
+      setNotice("Could not open Google sign-in. Check your connection and try again.");
       setSigningIn(false);
     }
-  }, [signingIn]);
+  }, [signingIn, setOauthErrorBoth]);
 
   const signOut = useCallback(async () => {
     if (signingOutRef.current) return;
@@ -298,13 +340,15 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     setEmail("");
     setSessionEnded(false);
     setNotice("");
+    setOauthErrorBoth(false);
     setStatusBoth("signed-out");
     signingOutRef.current = false;
     setSigningOut(false);
-    // Land on the public homepage gate. Hard navigation also drops any
-    // in-memory admin data and defeats back/forward-cache resurrection.
-    if (window.location.pathname !== "/") window.location.assign("/");
-  }, [setStatusBoth]);
+    // Land on the public homepage. ALWAYS hard-navigate, even when
+    // already on "/" — a reload drops any in-memory admin data
+    // (e.g. Weddings Coming Up state) and defeats bfcache resurrection.
+    window.location.assign("/");
+  }, [setStatusBoth, setOauthErrorBoth]);
 
   /** Freshest token; refresh first when expiry is near. */
   const freshToken = useCallback(async (): Promise<string> => {
@@ -361,17 +405,22 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     signIn, signOut, retryCheck, adminFetch, adminFetchRaw,
   };
 
-  const gateSurface = ["/", "/admin", "/door", "/payments", "/invitations"].includes(pathname);
-  const barNotice = !gateSurface && !pathname.startsWith("/invite/")
-    ? (notice || checkError)
-    : "";
+  // Auth notices live only on the typed admin addresses (§11.5),
+  // where the gate card shows them. One exception: an OAuth error
+  // return that lands elsewhere (e.g. a redirect-allowlist fallback
+  // onto a public page or a guest invitation) shows its real reason
+  // in a bar instead of failing silently. oauthError is set only
+  // when error params were actually present in the return URL, so a
+  // normal guest/public visit never sees this bar.
+  const adminSurface = ["/admin", "/door", "/payments"].includes(pathname);
+  const barNotice = oauthError && notice && !adminSurface ? notice : "";
 
   return (
     <AuthContext.Provider value={value}>
       {barNotice && (
         <div className="session-ended-bar" role="alert"><span>{barNotice}</span></div>
       )}
-      {sessionEnded && status === "admin" && !pathname.startsWith("/invite/") && (
+      {sessionEnded && status === "admin" && adminSurface && (
         <div className="session-ended-bar" role="alert">
           <span>{SESSION_ENDED}</span>
           <button className="btn btn-small" onClick={() => void signIn()} disabled={signingIn}>

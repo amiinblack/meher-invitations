@@ -4,6 +4,7 @@ import { fetchJson } from "@/lib/http";
 import { mogadishuInputToIso } from "@/lib/wedding-shared";
 import Link from "next/link";
 import { ContactBand } from "@/components/PublicPage";
+import { PRICE_STATEMENT } from "@/lib/public-content";
 
 const DESIGNS = [
   { value: "maroon", label: "Maroon" },
@@ -132,6 +133,7 @@ export default function OrderPage() {
         <div className="total-box">
           ${totals.subtotal.toLocaleString()} + 10% (${totals.fee.toLocaleString()})<br />
           Exact total you pay<br /><b>${totals.total.toLocaleString()}</b>
+          <p className="muted">{PRICE_STATEMENT}</p>
         </div>
         <div className="grid2">
           <div><label htmlFor="order-contact-name">Your name</label><input id="order-contact-name" autoComplete="name" value={form.contact_name || ""} onChange={set("contact_name")} /></div>

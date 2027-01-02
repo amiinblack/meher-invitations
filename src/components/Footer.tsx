@@ -3,13 +3,14 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Brand } from "./TopNav";
 import { useAuth } from "./AuthProvider";
-import { SITE_NAME, contactPhone } from "@/lib/brand";
+import { SITE_NAME, contactPhones } from "@/lib/brand";
 
 /**
- * Footer depends on who is looking (§9.3 + §10.4). Guest footer has
- * no links and no contact number. Public/admin Product column links
- * the three content pages. The phone line renders only when the user
- * has provided CONTACT_PHONE (§10.7) — never a placeholder.
+ * Footer depends on who is looking (§11.8). Public footer: Product +
+ * Start columns only — no Admin column, nothing naming sign-in.
+ * Admin footer keeps Product + Pages + Admin, plus Sign out. Guest
+ * footer has no links and no contact number. Public/admin footers
+ * show both user-confirmed numbers from brand.ts (§10.7).
  */
 function ProductLinks() {
   return (
@@ -18,18 +19,30 @@ function ProductLinks() {
       <Link href="/meher-invitation-designs">Meher invitation designs</Link>
       <Link href="/guest-sooryo-payment">Guest sooryo payment</Link>
       <Link href="/#how-it-works">How it works</Link>
-      <Link href="/order">Order for your meher</Link>
     </>
   );
 }
 
 function FooterPhone() {
-  const phone = contactPhone();
-  if (!phone) return null;
+  const phones = contactPhones();
+  if (!phones.length) return null;
   return (
-    <p className="footer-phone">
-      Call or WhatsApp: <a href={`tel:${phone.e164}`}>{phone.display}</a>
-    </p>
+    <>
+      {phones.map((phone) => (
+        <p className="footer-phone" key={phone.e164}>
+          Call or WhatsApp: <a href={`tel:${phone.e164}`}>{phone.display}</a>{" "}
+          ·{" "}
+          <a
+            href={`https://wa.me/${phone.digits}`}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={`WhatsApp ${SITE_NAME} on ${phone.display}`}
+          >
+            WhatsApp
+          </a>
+        </p>
+      ))}
+    </>
   );
 }
 export default function Footer() {
@@ -52,7 +65,7 @@ export default function Footer() {
   if (auth.status !== "admin") {
     return (
       <footer className="site-footer">
-        <div className="footer-grid">
+        <div className="footer-grid footer-grid-public">
           <div>
             <Brand />
             <p className="footer-tag">
@@ -65,9 +78,11 @@ export default function Footer() {
             <h4>Product</h4>
             <ProductLinks />
           </nav>
-          <nav className="footer-col" aria-label="Admin">
-            <h4>Admin</h4>
-            <Link href="/#admin-sign-in">Admin sign in</Link>
+          <nav className="footer-col" aria-label="Start">
+            <h4>Start</h4>
+            <Link href="/order">Order for your meher</Link>
+            <Link href="/#open-invitation">Open my invitation</Link>
+            <Link href="/#designs">See the designs</Link>
           </nav>
         </div>
         <div className="footer-base">© {year} {SITE_NAME} · Mogadishu, Somalia</div>
@@ -89,6 +104,7 @@ export default function Footer() {
         <nav className="footer-col" aria-label="Product">
           <h4>Product</h4>
           <ProductLinks />
+            <Link href="/order">Order for your meher</Link>
         </nav>
         <nav className="footer-col" aria-label="Pages">
           <h4>Pages</h4>
@@ -102,6 +118,14 @@ export default function Footer() {
           <Link href="/door">Door check-in</Link>
           <Link href="/payments">Payments</Link>
           <Link href="/admin">Admin</Link>
+          <button
+            type="button"
+            className="footer-signout"
+            onClick={() => void auth.signOut()}
+            disabled={auth.signingOut}
+          >
+            {auth.signingOut ? "Signing out…" : "Sign out"}
+          </button>
         </nav>
       </div>
       <div className="footer-base">© {year} {SITE_NAME} · Mogadishu, Somalia</div>

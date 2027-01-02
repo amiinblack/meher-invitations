@@ -41,28 +41,69 @@ export function inviteUrl(token: string, fragment?: string): string {
   return fragment ? `${base}#${fragment}` : base;
 }
 
-/**
- * Contact phone (§10.7): ONE value, provided by the user via
- * NEXT_PUBLIC_CONTACT_PHONE (E.164, e.g. +252…), default EMPTY.
- * Empty or invalid renders nothing phone-like anywhere — no
- * placeholder, example or guessed number may ever show. When set, this
- * single value drives the contact band, footer, tel:/wa.me links,
- * JSON-LD contactPoint and llms.txt.
- */
-export const CONTACT_PHONE = (process.env.NEXT_PUBLIC_CONTACT_PHONE || "").trim();
-
 export interface ContactPhone {
-  /** E.164, e.g. +252612345678 — for tel: and JSON-LD. */
+  /** E.164, e.g. +252612679357 — for tel: and JSON-LD. */
   e164: string;
   /** Digits only — for wa.me links. */
   digits: string;
-  /** Human display, as provided (trimmed). */
+  /** Human display, e.g. +252 61 267 9357. */
   display: string;
 }
 
-export function contactPhone(): ContactPhone | null {
-  if (!CONTACT_PHONE) return null;
-  const compact = CONTACT_PHONE.replace(/[\s()-]/g, "");
+function parseContactPhone(raw: string): ContactPhone | null {
+  const compact = raw.replace(/[\s()-]/g, "");
   if (!/^\+[1-9]\d{7,14}$/.test(compact)) return null;
-  return { e164: compact, digits: compact.slice(1), display: CONTACT_PHONE };
+  const digits = compact.slice(1);
+  // Somali numbers display as +252 XX XXX XXXX whatever the input spacing.
+  const display = /^252\d{9}$/.test(digits)
+    ? `+252 ${digits.slice(3, 5)} ${digits.slice(5, 8)} ${digits.slice(8)}`
+    : raw.trim();
+  return { e164: compact, digits, display };
+}
+
+/**
+ * Contact phones (§10.7): the two user-confirmed Casuumad numbers,
+ * published as the code default so they appear on deploy with no
+ * env setup. Every consumer (footer, contact/CTA bands, tel:/wa.me
+ * links, JSON-LD telephone/contactPoint, llms.txt) renders the
+ * whole list. BOTH defaults always show — nothing may collapse or
+ * hide them. NEXT_PUBLIC_CONTACT_PHONE may only ADD further
+ * confirmed numbers (comma-separated E.164): valid extras are
+ * merged after the defaults, duplicates dropped, and an unset or
+ * invalid env value simply leaves the two defaults standing.
+ */
+const DEFAULT_CONTACT_PHONES = ["+252 61 267 9357", "+252 61 201 8955"] as const;
+
+const ENV_CONTACT_PHONES = (process.env.NEXT_PUBLIC_CONTACT_PHONE || "")
+  .split(",")
+  .map((raw) => parseContactPhone(raw.trim()))
+  .filter((phone): phone is ContactPhone => phone !== null);
+
+export const CONTACT_PHONES: readonly string[] = [
+  ...DEFAULT_CONTACT_PHONES,
+  ...ENV_CONTACT_PHONES.filter(
+    (phone) =>
+      !DEFAULT_CONTACT_PHONES.some(
+        (fallback) => parseContactPhone(fallback)?.digits === phone.digits
+      )
+  ).map((phone) => phone.display),
+];
+
+/** First published number (back-compat single-value access). */
+export const CONTACT_PHONE = CONTACT_PHONES[0] ?? "";
+
+/** All published contact numbers, in list order, duplicates dropped. */
+export function contactPhones(): ContactPhone[] {
+  const seen = new Set<string>();
+  return CONTACT_PHONES.map(parseContactPhone).filter(
+    (p): p is ContactPhone => {
+      if (p === null || seen.has(p.digits)) return false;
+      seen.add(p.digits);
+      return true;
+    }
+  );
+}
+
+export function contactPhone(): ContactPhone | null {
+  return contactPhones()[0] ?? null;
 }

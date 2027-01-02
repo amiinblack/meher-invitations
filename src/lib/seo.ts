@@ -4,11 +4,12 @@
  * the canonical origin (casuumad.com). Forbidden here and everywhere:
  * aggregateRating, reviews, prices/offers, opening hours, geo
  * coordinates, street address, sameAs profiles — none have been
- * provided, so none are claimed. contactPoint appears only when the
- * user has provided CONTACT_PHONE.
+ * provided, so none are claimed. Every page graph carries the full
+ * Organization + WebSite nodes (with both contact numbers), so no
+ * @id reference dangles and the numbers are in JSON-LD site-wide.
  */
 import type { Metadata } from "next";
-import { SITE_NAME, SITE_TAGLINE, canonicalUrl, contactPhone } from "./brand";
+import { SITE_NAME, SITE_TAGLINE, canonicalUrl, contactPhones } from "./brand";
 import { DESIGNS, type FaqItem, type PublicPageContent } from "./public-content";
 
 export const OG_IMAGE = {
@@ -53,11 +54,12 @@ export function publicPageMetadata(page: PublicPageContent): Metadata {
 const ORG_ID = `${canonicalUrl("/")}#organization`;
 
 function organization() {
-  const phone = contactPhone();
+  const phones = contactPhones();
   return {
     // One entity, three true types: Organization + LocalBusiness
     // (ProfessionalService subtype) with only provided fields — city-
-    // level address, no street/geo/hours/phone unless user-provided.
+    // level address, no street/geo/hours; phones are the two
+    // user-confirmed numbers from brand.ts.
     "@type": ["Organization", "LocalBusiness", "ProfessionalService"],
     "@id": ORG_ID,
     name: SITE_NAME,
@@ -74,16 +76,18 @@ function organization() {
       addressLocality: "Mogadishu",
       addressCountry: "SO",
     },
-    ...(phone
+    ...(phones.length
       ? {
-          telephone: phone.e164,
-          contactPoint: {
+          // telephone is a single text value (the primary number);
+          // every number is listed in contactPoint below.
+          telephone: phones[0].e164,
+          contactPoint: phones.map((phone) => ({
             "@type": "ContactPoint",
             telephone: phone.e164,
             contactType: "customer service",
             areaServed: "SO",
             availableLanguage: "English",
-          },
+          })),
         }
       : {}),
   };
@@ -141,20 +145,24 @@ function webPage(path: string, title: string, description: string) {
   };
 }
 
+function website() {
+  return {
+    "@type": "WebSite",
+    "@id": `${canonicalUrl("/")}#website`,
+    name: SITE_NAME,
+    url: canonicalUrl("/"),
+    inLanguage: "en",
+    publisher: { "@id": ORG_ID },
+  };
+}
+
 /** Homepage @graph: Organization/LocalBusiness + WebSite + Service + FAQPage. */
 export function homeStructuredData(faq: FaqItem[]) {
   return {
     "@context": "https://schema.org",
     "@graph": [
       organization(),
-      {
-        "@type": "WebSite",
-        "@id": `${canonicalUrl("/")}#website`,
-        name: SITE_NAME,
-        url: canonicalUrl("/"),
-        inLanguage: "en",
-        publisher: { "@id": ORG_ID },
-      },
+      website(),
       service(
         "/order",
         `${SITE_NAME} meher wedding invitations`,
@@ -168,6 +176,8 @@ export function homeStructuredData(faq: FaqItem[]) {
 /** §10.3 page @graph per the §10.8 table. */
 export function contentPageStructuredData(page: PublicPageContent) {
   const graph: object[] = [
+    organization(),
+    website(),
     webPage(page.path, page.title, page.description),
     breadcrumb(page.path, page.label),
   ];
@@ -190,11 +200,13 @@ export function contentPageStructuredData(page: PublicPageContent) {
   return { "@context": "https://schema.org", "@graph": graph };
 }
 
-/** /order @graph: WebPage + BreadcrumbList, no offer/price (§10.8). */
+/** /order @graph: Organization + WebSite + WebPage + BreadcrumbList, no offer/price (§10.8). */
 export function orderStructuredData(description: string) {
   return {
     "@context": "https://schema.org",
     "@graph": [
+      organization(),
+      website(),
       webPage("/order", "Order a Meher Invitation", description),
       breadcrumb("/order", "Order a Meher Invitation"),
     ],
