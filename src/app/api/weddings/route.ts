@@ -74,7 +74,8 @@ async function GETHandler(req: NextRequest) {
     for (const g of guestRows || []) counts.set(g.wedding_id, (counts.get(g.wedding_id) || 0) + 1);
     const withCounts = (data || []).map((w: any) => ({ ...w, invitation_count: counts.get(w.id) || 0 }));
     return NextResponse.json({
-      weddings: dedupeWeddingsServer(withCounts).map((w: any) => ({ ...w, payment_open: paymentIsOpen(w) })),
+      // is_permanent is Admin-only here too (§13.5); this GET is gated.
+      weddings: dedupeWeddingsServer(withCounts).map((w: any) => ({ ...w, payment_open: paymentIsOpen(w), is_permanent: !!permanentFor(w) })),
     }, { headers: NO_STORE });
   } catch (e) {
     console.error("GET /api/weddings failed", e);

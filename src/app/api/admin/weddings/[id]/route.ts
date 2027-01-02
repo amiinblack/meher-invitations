@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { serviceClient } from "@/lib/supabase";
-import { withCurrentPhotoPaths } from "@/lib/wedding-seed";
+import { permanentFor, withCurrentPhotoPaths } from "@/lib/wedding-seed";
 import { requireAdmin, isError } from "@/lib/auth";
 import { organizerTotals, paymentIsOpen } from "@/lib/utils";
 import { resolveWeddingGroup } from "@/lib/wedding-group";
@@ -60,7 +60,10 @@ async function GETHandler(req: NextRequest, { params }: { params: { id: string }
   const paidCents = (payouts || []).filter((p: any) => p.status === "paid").reduce((s: number, p: any) => s + p.amount_cents, 0);
 
   return NextResponse.json({
-    wedding: { ...withCurrentPhotoPaths(wedding), payment_open: paymentIsOpen(wedding), duplicate_ids: groupIds },
+    // is_permanent: gated Admin-only flag (spec §13.5) so Admin shows
+    // no main-photo upload for the house four. Public/guest payloads
+    // never carry it or any seed data.
+    wedding: { ...withCurrentPhotoPaths(wedding), payment_open: paymentIsOpen(wedding), duplicate_ids: groupIds, is_permanent: !!permanentFor(wedding) },
     guests: guestsWithPhotos,
     payouts: payouts || [],
     audit: auditLog || [],

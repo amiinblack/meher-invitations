@@ -459,35 +459,33 @@ td, th { border-bottom: 1px solid var(--border); padding: 9px 6px; text-align: l
 
 /* Invite page strip / arch */
 .arch { border-radius: 999px 999px 2rem 2rem; overflow: hidden; border: 1px solid var(--gold-soft); }
-.arch img, .design-photo { width: 100%; display: block; }
+.arch img { width: 100%; display: block; }
 .strip { background: linear-gradient(165deg, var(--green), var(--green-deep)); color: #fff; padding: 26px 20px 30px; text-align: center; }
-.strip .dear { font-family: var(--serif); font-size: 1.6rem; font-weight: 700; }
+.strip .dear { font-family: var(--serif); font-size: clamp(1.15rem, 6vw, 1.6rem); line-height: 1.25; font-weight: 700; overflow-wrap: break-word; }
+.strip-date-venue { margin-top: 6px; font-size: 0.95rem; overflow-wrap: break-word; }
+.strip-code { margin: 12px 0 0; font-size: 0.85rem; opacity: 0.85; }
 .strip .qr-row { display: flex; justify-content: center; gap: 26px; margin-top: 18px; flex-wrap: wrap; }
 .strip figure { margin: 0; }
 .strip img.qr { width: 124px; height: 124px; background: #fff; border-radius: 16px; padding: 7px; }
 .strip figcaption { font-size: 0.88rem; margin-top: 8px; letter-spacing: .05em; font-weight: 600; }
-.invite-card { padding: 0; overflow: hidden; }
-/* Couple's own exact photo as a second inset photo INSIDE the invitation
-   photo — arch, white + emerald border, centred low in the design area so
-   it never covers the guest name or either scan in the strip below. */
-.invite-photo-wrap { position: relative; }
-.couple-inset {
-  position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
-  width: 30%; aspect-ratio: 4 / 5; object-fit: contain; background: #fff; display: block;
-  border-radius: 999px 999px 18px 18px;
-  border: 6px solid #fff; outline: 2px solid var(--green);
-  box-shadow: 0 14px 34px rgba(7,51,29,.45);
+.invite-card { padding: 0; overflow: hidden; max-width: 500px; margin-inline: auto; }
+/* One main invitation photo (spec §13): single 9:16 full-bleed frame,
+   cover + centre crop, no frame/matte/overlay/second photo. The pale
+   frame background is the loading skeleton; strip meets it directly. */
+.main-photo-frame { aspect-ratio: 9 / 16; background: var(--pale-2); overflow: hidden; }
+.main-photo { width: 100%; height: 100%; object-fit: cover; object-position: 50% 50%; display: block; }
+.main-photo-preview { max-width: 220px; margin: 0 auto; }
+.invite-fallback {
+  height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; padding: 26px; background: linear-gradient(180deg, var(--pale), #fff);
 }
-.invite-thumb-photo { position: relative; }
-.invite-thumb-inset {
-  position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%);
-  width: 30%; aspect-ratio: 4 / 5; object-fit: contain; background: #fff; display: block;
-  border-radius: 999px 999px 8px 8px;
-  border: 3px solid #fff; outline: 1.5px solid var(--green);
-  box-shadow: 0 6px 16px rgba(7,51,29,.45);
-}
-.invite-fallback { text-align: center; padding: 52px 26px 40px; background: linear-gradient(180deg, var(--pale-2), #fff); }
-.invite-fallback h2 { font-size: 2.4rem; margin: 0 0 8px; }
+.invite-fallback h2 { font-size: 2.4rem; margin: 0 0 8px; overflow-wrap: break-word; }
+.invite-fallback p { margin: 2px 0; color: var(--muted); overflow-wrap: break-word; }
+.main-photo-frame--preview .invite-fallback h2 { font-size: 1.5rem; }
+.main-photo-frame--preview .invite-fallback p { font-size: 0.85rem; }
+.main-photo-frame--thumb .invite-fallback { padding: 12px; }
+.main-photo-frame--thumb .invite-fallback h2 { font-size: 1.05rem; margin-bottom: 4px; }
+.main-photo-frame--thumb .invite-fallback p { font-size: 0.68rem; line-height: 1.35; }
 .total-box {
   text-align: center; background: var(--pale-2); border: 1px solid var(--border);
   border-radius: 20px; padding: 20px; margin: 8px 0 18px;
@@ -556,10 +554,9 @@ td, th { border-bottom: 1px solid var(--border); padding: 9px 6px; text-align: l
 .invitation-row { display: flex; gap: 18px; align-items: flex-start; }
 .invitation-row-main { flex: 1; min-width: 0; }
 .invite-thumb {
-  flex: none; width: 168px; border: 1px solid var(--gold-soft); border-radius: 18px;
+  flex: none; width: 150px; border: 1px solid var(--gold-soft); border-radius: 18px;
   overflow: hidden; box-shadow: var(--shadow-sm); background: #fff;
 }
-.invite-thumb-design { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; }
 .invite-thumb-strip { background: linear-gradient(165deg, var(--green), var(--green-deep)); color: #fff; padding: 10px 10px 12px; text-align: center; }
 .invite-thumb-dear { font-family: var(--serif); font-weight: 700; font-size: 0.98rem; line-height: 1.2; margin-bottom: 8px; }
 .invite-thumb-scans { display: flex; justify-content: center; gap: 12px; }
@@ -572,7 +569,7 @@ td, th { border-bottom: 1px solid var(--border); padding: 9px 6px; text-align: l
 }
 @media (max-width: 560px) {
   .invitation-row { flex-direction: column; }
-  .invite-thumb { width: 200px; margin: 0 auto; }
+  .invite-thumb { width: 190px; margin: 0 auto; }
 }
 
 /* Payments page (admin): 5-minute promise timers */
@@ -605,13 +602,12 @@ td, th { border-bottom: 1px solid var(--border); padding: 9px 6px; text-align: l
 
 /* Round 2: crash safety + 360px fit (checker fixes) */
 html, body { overflow-x: hidden; }
-.awc-no-photo, .invite-thumb-no-photo {
+.awc-no-photo {
   display: grid; place-items: center; text-align: center;
   background: linear-gradient(165deg, var(--pale), #fff);
   color: var(--green-deep); font-family: var(--serif); font-weight: 700;
   min-height: 120px; padding: 16px;
 }
-.invite-thumb-no-photo { aspect-ratio: 4 / 3; min-height: 0; }
 .payout-pill { margin-top: 6px; float: right; }
 .payout-pill-waiting { background: var(--green); color: #fff; }
 .payout-pill-getting-late { background: #fdf3e3; color: #8a5a00; border: 1px solid #e5c07b; }
@@ -669,8 +665,6 @@ select {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
 /* Reserved aspect ratios: images never push content around while loading */
-.invite-thumb-photo { aspect-ratio: 4 / 3; }
-.invite-thumb-design { width: 100%; height: 100%; object-fit: cover; display: block; }
 .admin-wedding-card img, .wedding-card img, .details-photo { aspect-ratio: 4 / 3; object-fit: cover; width: 100%; display: block; }
 img { background: var(--pale-2); }
 .countdown b { font-variant-numeric: tabular-nums; }
@@ -693,7 +687,6 @@ img { background: var(--pale-2); }
 input:focus-visible, select:focus-visible, textarea:focus-visible {
   outline: none; box-shadow: 0 0 0 3px rgba(11,107,58,.38);
 }
-.couple-inset, .invite-thumb-inset { outline: none; box-shadow: 0 0 0 2px var(--green), 0 14px 30px rgba(7,51,29,.28); }
 /* Page transition: cross-fade + rise on every navigation */
 main { animation: page-in .22s cubic-bezier(.2,.8,.2,1) both; }
 @keyframes page-in { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: none; } }
@@ -799,9 +792,7 @@ details.card summary, details summary { min-height: 44px; display: flex; align-i
 @keyframes row-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 .row-leaving { opacity: 0; transform: translateX(18px); transition: opacity .24s ease, transform .24s ease; pointer-events: none; }
 /* Reserved image space: no layout shift on guest/modal/order images */
-.invite-photo-wrap { aspect-ratio: 9 / 14; background: var(--pale-2); overflow: hidden; }
-.invite-photo-wrap .design-photo { width: 100%; height: 100%; object-fit: contain; display: block; }
-.invite-photo-skeleton { aspect-ratio: 9 / 14; }
+.invite-photo-skeleton { aspect-ratio: 9 / 16; }
 .modal-photo { aspect-ratio: 4 / 3; height: auto; max-height: none; }
 .order-design-preview { aspect-ratio: 4 / 3; object-fit: contain; background: var(--pale-2); border-radius: 16px; }
 .qr-placeholder {

@@ -44,6 +44,7 @@ async function GETHandler(req: NextRequest, { params }: { params: { token: strin
       id: guest.id, name: guest.name, phone: guest.phone, claimed: guest.claimed,
       code: guest.code, party_size: guest.party_size, checked_in_at: guest.checked_in_at,
       has_photo: !!guest.photo_url, edit_locked: !!editLocked,
+      details_locked: guest.details_locked === true,
     },
     wedding: {
       id: wedding.id, groom_name: wedding.groom_name, bride_name: wedding.bride_name,

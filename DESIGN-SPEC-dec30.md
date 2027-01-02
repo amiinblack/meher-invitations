@@ -1096,3 +1096,154 @@ The existing lower Designs section is **moved, not duplicated**: the four design
 149. [ ] Zero wedding leak: signed-out homepage HTML, alt/aria text, and network log contain no couple names, venues, dates, or wedding data from the showcase; no weddings request fires; `GET /api/weddings` signed-out → 401, non-admin → 403 (§9.8); guest link flow unchanged.
 150. [ ] Honesty sweep on the section and page: no `sample`, no `Admin`/`Sign in`, no price/rating/count, benefit lines exact where money is mentioned, only `casuumad.com` shown; visible copy, schema, and llms files identical for design names/blurbs; sitemap still five public URLs, robots/`noindex` unchanged.
 151. [ ] Regression: §§5–11 checklists still pass as amended by §12.3 (gate, guest flow, door/payments, nav sizes, order flow incl. bring-your-own design photo, SEO pages, §8 smoothness); homepage HTML KB and image weight before/after recorded (§10.9); checker report separates **built**, **verified live**, **still pending** — with clean-asset state (§12.2) named explicitly, never claimed done on layout alone.
+
+---
+
+## 13. One main invitation photo — arch inset removed (2 Jan 2027)
+
+User's words (photo of a guest invitation with the arch couple-photo inset circled, 2 Jan 2027): *"Remove that part. The photo of the groom and the bride should [be] the main photo and no under cut or extra background. There should be one background — the photo — and those two scans and the name if it's there, or the name placeholder."*
+
+**Plain meaning:** the invitation is one photo, full-bleed, with the guest's name (or its placeholder) and their two private scans below it. There is no second photo inside the first, no arch cut-out, no frame or matte around a smaller photo, and no other background behind or around the photo. The groom & bride photo — or the design photo the couple brought — **is** the invitation photo, not a picture placed on top of one.
+
+### 13.1 What this section supersedes
+
+- **§6.1 is retired in full** (couple photo inset, arch shape, 30% / 4:5 sizing, white + emerald frame, inset fallbacks, permanent-four inset source). Nothing in §6.1 may be built or kept.
+- **§6.2 stands** (one-tap WhatsApp photo + link, share-sheet flow, caption, fallbacks, honest limits) with every inset reference replaced by §13.6: the shared photo is main photo + strip, and there is no inset that can fail.
+- **Checklist items 31–35 are retired** (they test the inset). Items 36–40 stand as amended by §13.6. Item 139's "couple inset" regression phrase is replaced by §13.9. §3's thumbnail description stands except the thumbnail photo is now the one main photo (§13.4) with no inset image inside it.
+- Everything else stands: multi-wedding separation and cross-wedding rejection, guest name in the invitation and guest photo/phone never in it, two private scans per guest, Get paid hidden until Admin opens it, manual payment + Mark paid, benefit copy, English only, white/deep emerald, §8 smoothness, §§9–12 gate/nav/homepage/designs rules. The four house designs and their files are unchanged (§12.2 asset work is separate and still pending where noted).
+
+### 13.2 The one-photo model — source precedence, no second layer ever
+
+Every wedding has **one** main invitation photo, resolved the same way on every surface by one shared resolver (today's `weddingPhoto` already implements this order — reuse/rename it; the inset resolver `couplePhoto` is deleted from invitation rendering):
+
+| Priority | Stored value | What shows |
+|---|---|---|
+| 1 | `design_photo_url` set | That photo is the main photo. |
+| 2 | No design photo, `couple_photo_url` set | That groom & bride photo is the main photo. |
+| 3 | Neither set | The fallback panel (§13.3): couple names, date, venue on one calm background. No empty frame, no silhouette, no photo icon. |
+
+- **Both set = design photo only.** The couple photo is not rendered, previewed, downloaded, or shared as a second layer anywhere. It stays stored untouched as the priority-2 fallback — **no database deletion, no clearing, no migration** in this change. The `couple_photo_url` column, its storage bucket, and legacy API acceptance may remain; no UI uploads to it and no surface displays it while a design photo exists.
+- **House/permanent four:** their design photo (`/designs/design-*.webp`) is the main photo, shown once, full frame. The old behaviour that drew the same file again as an arch inset inside itself is gone. Seed names/venues/dates/photo paths are not edited (§13.5 protects this in Admin).
+- **Never another wedding's photo, never the guest's photo.** The guest's own photo and phone never appear in the main photo area, strip, thumbnail, download, or WhatsApp photo — guest name only, as always (§0).
+- One `<img>` for the main photo per invitation surface, alt text `[bride] and [groom] invitation photo`. No decorative duplicate image of the same file on the same card.
+
+### 13.3 Guest invitation card — composition and frame behaviour
+
+The guest page (`/invite/<token>`) invitation card contains exactly these, top to bottom, nothing else inside the card:
+
+1. **Main photo**, full width of the card, edge to edge.
+2. **Strip** (deep emerald, as today) directly under the photo — the photo's bottom edge meets the strip with no gap, border, arch overlap, or shadow layer between them:
+   - Guest name line: `Dear [guest name]`, or the placeholder `Dear your name, you're invited` while blank.
+   - **One small date/venue line** (guests need when and where; the route detail stays in its own section below the card): e.g. `12 September 2027, 4:00 pm · Safaari Grand Wedding Hall`. Venue missing → date only, no trailing dot. Date missing/invalid → `Date to be announced` plus venue if present. This is the only date/venue line inside the card.
+   - **The two private scans side by side**, equal size, white quiet zone preserved, labelled exactly `1 · Door pass` and `2 · Get paid` (`2 · Get paid · Secure` while Get paid is closed, as today).
+   - Guest code as one small muted line under the scans (`Code: XXXX`) — door fallback if a scan cannot be read. It appears on the guest page only, never in the thumbnail or composite.
+
+**Frame (identical rule on guest card, Admin thumbnail, Admin preview, and composite — what Admin sees is exactly what the guest receives):**
+
+- **Aspect 9:16 portrait** (the design photos' own shape, §12.2), reserved before load so the strip never jumps. Guest card max-width **500px**, centred; at 360px the card is full width inside page padding (main photo ≈328×583px), no horizontal scroll.
+- Photo **fills the frame**: `object-fit: cover`, `object-position: 50% 50%`. No letterbox bars, no white/pale matte, no blurred-fill background, no gradient or emerald overlay, no filter/recolour, no text, logo, badge, or scan drawn over the photo, no arch mask, no inner border/outline/shadow. The photo is the one background. Card outer corners may keep the standard radius with `overflow: hidden`; the photo's bottom corners are square against the strip.
+- Centre-crop is the only crop. A portrait photo shows essentially whole; a landscape or square upload is centre-trimmed by the tall frame — Admin's preview (§13.5) shows this exact crop before anything is sent, and the upload helper says so plainly.
+- **Loading:** the reserved 9:16 frame shows the pale skeleton background only — no inset-shaped placeholder, no spinner over the photo. Guest main photo loads eager (it is the page's main content); Admin thumbnails stay lazy.
+- **Photo fails to load on screen:** the frame swaps to the fallback panel (below), strip and scans unchanged, no broken-image icon, no error banner for the guest.
+- **Fallback panel (no photo, or photo failed):** same 9:16 frame, one background (pale emerald-to-white, as today's `.invite-fallback`), centred: groom & bride names in serif, then date, then venue. No empty arch/frame outline inside it.
+- **Name line behaviour:** wraps to at most two lines on screen, never truncated with an ellipsis; long names shrink before they clip. Strip text is white on deep emerald (contrast as today); scan labels 600 weight, never smaller than 0.85rem on the guest card.
+- Guest scans are images, not buttons (no dead tap target). Share / Download / How to get there buttons below the card are unchanged and all work (§13.6).
+
+### 13.4 Every surface shows the same one photo
+
+| Surface | Main photo treatment |
+|---|---|
+| Guest invitation card | §13.3 frame + strip. |
+| Admin "Invitations made" thumbnail (every guest row) | Same 9:16 main photo, same centre crop, above the existing thumbnail strip (`Dear …` + both scans, tap scan to enlarge — unchanged). Thumbnail width **150px** desktop, **190px** centred on phone (taller frame than today's 4:3, so width gives a little). One photo image per thumbnail; the strip is part of the thumbnail, not a second photo. |
+| Admin "Just made" rows | No thumbnail (as today); their WhatsApp/Download actions produce the §13.6 composite with the same main photo. |
+| Download PNG (Admin per guest + guest page) | §13.6 composite. |
+| WhatsApp photo + link (Admin + guest share) | The same §13.6 composite file, §6.2 flow. |
+| Admin main-photo preview (§13.5) | The exact 9:16 crop guests will see. No fake scans or guest name drawn on the preview. |
+| Wedding browsing cards + detail modal (homepage Weddings Coming Up, `/invitations`) | Same main-photo **source**, one photo only, never an inset. Their existing card crop may stay (browsing preview, not the invitation itself); the photo shown must be the §13.2 winner for that wedding. |
+| Homepage designs showcase, `/meher-invitation-designs`, order design preview | Unchanged (§12). These show design photos, not a guest invitation; no strip, no scans, no inset added. |
+
+Consistency rule: for one wedding, guest card, every Admin thumbnail, preview, download, and WhatsApp photo all show the identical main photo with the identical crop. Two guests of one wedding differ only in Dear-name, scans, code, and link. Changing the main photo updates all of these for that wedding only; already-sent WhatsApp/downloaded files do not change.
+
+### 13.5 Admin — one clear main-photo upload, inset card and warnings deleted
+
+**Deleted, not hidden** (developer proves by grep, checker repeats it):
+
+- The `Attach groom & bride photo` card (`#couple-photo`) after "Invitations made", including its arch preview, its red no-photo error, and its upload input.
+- The Add-invitations warning (`No groom & bride photo attached yet…`) and its scroll-to-card button. Making invitations never warns about a photo; invitations work with or without one.
+- The post-share warning (`This invitation photo has no couple photo inside…`).
+- The wedding-settings second upload (`Couple photo` input + `…appear inside every invitation photo…` helper) **and** the settings `Design photo (you bring it)` input — both are replaced by the single upload below. No screen offers two photo uploads for one wedding.
+- Inset code and copy: `.couple-inset`, `.invite-thumb-inset`, canvas `archPath`, `onInsetError` / `INSET_ERROR_LINE` / `insetFailed` branches, and the strings `Attach groom`, `appears inside`, `shown inside`, `no couple photo inside` anywhere in UI or messages. (The CSS `inset` property and unrelated arch artwork elsewhere are not banned; the grep targets the inset feature.)
+
+**The one upload — a single card where the Attach card was** (after "Invitations made", before wedding details), so it is findable without digging in settings:
+
+- Heading: `Main invitation photo`
+- Line: `One photo for every invitation for [groom] & [bride] — the groom and bride photo, or your design photo. It is the only photo on the invitation, above each guest's name and two scans.`
+- **Preview:** the current main photo in the exact 9:16 frame, max-width 220px, centred; or the §13.3 fallback panel (names/date/venue) when there is no photo. Preview is not a button.
+- **State line (calm, never a red error):**
+  - Photo present (either source): `This photo is on every invitation for this wedding now.`
+  - No photo: `No main photo yet. Invitations show [groom] & [bride]'s names until you upload one.`
+- **Upload control (real Admin-added weddings):** label `Upload main photo`, or `Change main photo` when one is present. Helper under it: `Portrait photo works best. Keep the groom and bride in the centre — the invitation frame is tall and the edges may be trimmed. JPG, PNG or WebP.`
+  - The upload writes **`design_photo_url`** (design-photos bucket) so the new photo always wins §13.2 precedence and becomes the main photo immediately, whatever was stored before. The old `couple_photo_url` value is left stored and untouched.
+  - Success only after the save is verified (existing honest-save rule): `Main photo saved — every invitation for this wedding now shows this photo.` Preview, thumbnails, and guest pages then show it; refresh keeps it.
+  - Uploaded but save failed: `Photo uploaded but NOT saved. Please try again.` Upload failed: existing plain failure line. While uploading: input disabled + `Uploading photo…`, no double submit.
+  - No remove/delete-photo button is added (none exists today; changing the photo is the supported action — no half-working control).
+- **House/permanent four:** preview + state line + `This design photo is the main invitation photo for this wedding.` and **no upload input or button** — house designs stay unchanged and their exact-seed matching cannot be broken by a photo edit. The gated Admin API may flag permanent rows for this; public and guest payloads gain no seed data (§9.8 stands). A real same-name wedding that is not the exact permanent row keeps its upload.
+- **Create/order flows:** bringing a design photo at order/creation already sets `design_photo_url`, which is the main photo — no second couple-photo step is added anywhere. Copy in those flows must not promise a photo "inside" the invitation.
+
+### 13.6 Composite photo — download and WhatsApp (dimensions and behaviour)
+
+One builder for Admin download, guest download, Admin WhatsApp, and guest share — the file is identical whoever makes it for that guest.
+
+- **Canvas: 900 × 2030px PNG.** Main photo area **900 × 1600** (9:16, §13.3 frame), strip **900 × 430** below it. (Today's 900×1100 main area grows to match the frame; strip height and layout are unchanged.)
+- **Main area:** the §13.2 main photo drawn cover, centred, filling 0,0–900,1600 edge to edge. Nothing drawn over it: no inset, arch, frame, matte, shadow, overlay, text, or logo. No photo / photo load failure → the fallback panel drawn in the same rectangle (names, date, venue centred on the pale background).
+- **Strip (y 1600–2030, deep emerald `#07331d`), layout as today shifted down:** `CASUUMAD` eyebrow, Dear-name line (shrink-to-fit within 820px, minimum 26px, never ellipsised, never clipped at the edges), one small date · venue line (shrink/wrap within 820px, same missing-value rules as §13.3), two scans **220 × 220px** side by side with white quiet zones, labels `1 · Door pass` / `2 · Get paid` (`· Secure` while closed) under them. No guest code, phone, or guest photo in the file.
+- **Scans are non-negotiable:** if either scan cannot be drawn, no file is produced and the existing plain scan error shows — never download/share an invitation with a missing or wrong scan. Each guest's scans come from that guest's own token only.
+- **Main-photo load failure is not silent and does not block:** the file is still made with the fallback panel + name + both scans, and Admin/guest sees: `The main photo could not be added this time. Your invitation and scans are ready — try again for the full photo.` A wedding with no photo at all uses the fallback panel by design and shows **no** warning.
+- **WhatsApp flow (§6.2) unchanged:** `WhatsApp photo + link` primary per guest with its helper line; `Making photo…` busy state; share sheet carries the composite PNG + caption with the full personal link; gallery/file picker never opens; cancel is quiet and nothing is marked sent; no-file-share fallback downloads the photo, opens WhatsApp with the caption written, and shows the existing plain attach instruction. Guest-page Share/Download behave the same way with their existing labels.
+- Filename unchanged: `invitation-[guest name or blank]-[groom]-[bride].png`. Target under ~2 MB (§6.2); checker records the real size — scans are never shrunk or blurred to hit a size target.
+
+### 13.7 States summary
+
+| State | Guest card | Admin thumbnail / preview | Download / WhatsApp file |
+|---|---|---|---|
+| Design photo set | Design photo, full frame | Same photo, same crop | Same photo, 900×1600 |
+| Only couple photo set | Groom & bride photo, full frame | Same | Same |
+| Both set | Design photo only | Design photo only | Design photo only |
+| Neither set | Fallback panel + strip | Fallback panel + strip / preview | Fallback panel + strip, no warning |
+| Photo URL broken | Fallback panel, no banner | Fallback panel | Fallback panel + main-photo message (§13.6) |
+| Blank guest | `Dear your name, you're invited` | Same placeholder in strip | Same placeholder baked in |
+| Named guest | `Dear [name]` | Same | Same |
+| Get paid closed | `2 · Get paid · Secure` | Thumbnail label `2 · Get paid` (Admin view, as today) | `2 · Get paid · Secure` |
+
+### 13.8 No dead buttons, accessibility, responsive
+
+- Every control this section touches works or is absent: upload input (real weddings only), WhatsApp photo + link, WhatsApp link only, Copy link, Download photo, Open invitation, scan enlarge, guest Share/Download/route. No disabled-forever button, no button that scrolls to a deleted card, no preview that looks tappable but does nothing.
+- Upload label is programmatically tied to its input; focus rings visible (§8.6); tap targets ≥44px; strip contrast unchanged; `prefers-reduced-motion` respected for any transition on photo change (a plain swap is fine — no arch/inset animation returns).
+- No horizontal overflow at 360/768/1280 on guest page or Admin; thumbnail + actions stack as today on phone; long guest names, long venue names, and blank invitations do not break the strip at 360px.
+
+### 13.9 Acceptance checklist — addendum (Agency 3 checker; continues §12 numbering)
+
+**One photo, no inset**
+152. [ ] Guest invitation (360px + desktop): exactly one main photo, full-bleed 9:16, no arch inset, no second photo, no frame/matte/letterbox/blurred background, no overlay or text over the photo; strip directly below with Dear-name or `Dear your name, you're invited`, one small date · venue line, both labelled scans, and the small code line — nothing else inside the card.
+153. [ ] Precedence proven with test weddings: design-only → design photo; couple-only → groom & bride photo; both set → design photo only (couple photo nowhere on guest card, thumbnail, preview, download, or WhatsApp file); neither → fallback panel with names/date/venue, no empty frame. Stored `couple_photo_url` values are unchanged after the build (no deletion/clearing).
+154. [ ] House four: each shows its own design photo once, full frame, no duplicate inset of the same file; designs/files unchanged; no wedding duplicated or lost.
+155. [ ] Guest photo and phone appear nowhere in the main photo, strip, thumbnail, downloaded PNG, or WhatsApp photo; guest name (or placeholder) is the only guest detail baked in.
+
+**Consistency across surfaces**
+156. [ ] Same wedding side by side — guest card, Admin thumbnail, Admin preview, downloaded PNG, WhatsApp-received photo: identical main photo and identical centre crop on all five; two guests differ only in Dear-name, scans, code, and link (compare scans enlarged).
+157. [ ] Admin thumbnail: 9:16 main photo (150px desktop / 190px phone) + Dear strip + both scans; tap-scan enlarge still works; list, search, filters, counts, and refresh persistence (§7) unbroken; wedding browsing cards/modal show the same main-photo source with no inset.
+158. [ ] Composite file measured: PNG 900×2030, main area 900×1600 with nothing drawn over the photo, strip 430px with eyebrow, Dear line, one date · venue line, two 220px scans with correct labels (`· Secure` when Get paid closed); long guest/venue names fit without clipping or ellipsis; file size recorded.
+
+**Admin one upload, dead code gone**
+159. [ ] Admin shows one `Main invitation photo` card with §13.5 heading/line/preview/state line and exactly one upload control (`Upload main photo` / `Change main photo` + portrait helper); settings has no second photo upload; the Attach card, Add-invitations photo warning, and post-share no-couple warning are absent in every state (photo present, couple-only, no photo).
+160. [ ] Upload a new main photo on a real wedding: success message only after verified save; preview, thumbnails, guest page, and a fresh download all show the new photo; refresh keeps it; other weddings untouched; already-sent files unchanged. Failed save shows `Photo uploaded but NOT saved…` and the old photo stays.
+161. [ ] House wedding selected in Admin: preview + `This design photo is the main invitation photo for this wedding.`, no upload input/button; permanent four still exactly once each everywhere after visiting Admin.
+162. [ ] Dead-code grep: no `.couple-inset` / `.invite-thumb-inset` / canvas `archPath` / `onInsetError` / `INSET_ERROR_LINE` / `#couple-photo`, and none of `Attach groom`, `appears inside`, `shown inside`, `no couple photo inside` in UI strings; no `display:none` or commented-out inset/Attach card ships.
+
+**Download / WhatsApp behaviour**
+163. [ ] Real phone: `WhatsApp photo + link` → `Making photo…` → share sheet with the one-photo composite + caption containing the full personal link → WhatsApp receives photo and link together; gallery never opens; cancel is quiet, nothing marked sent; desktop fallback downloads + opens WhatsApp with caption + plain attach instruction (§6.2).
+164. [ ] Broken main-photo URL: guest card and thumbnail show the fallback panel (no broken icon, scans intact); download/share still produce the file with fallback panel + both scans and show the §13.6 main-photo message. No-photo wedding produces the same file with no warning. Missing scan still fails loudly with no file.
+165. [ ] Blank and named guests, Get paid open and closed: placeholder/name and `2 · Get paid` / `2 · Get paid · Secure` correct on guest card and in the file; door check-in with scan 1 and the Get paid flow work exactly as before.
+
+**Regression**
+166. [ ] No horizontal overflow at 360/768/1280 on guest page and Admin (signed-in); focus rings and ≥44px targets; reduced-motion respected; §§5–12 checklists still pass as amended by §13.1 (gate, hidden Admin, nav sizes, homepage designs, door/payments, order flow, SEO pages, §8 smoothness); checker report separates **built**, **verified live**, **still pending**, with guest-card, Admin-thumbnail, preview, and downloaded-PNG screenshots of the same wedding attached.

@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { ArchArtwork, Icon, type ArtVariant } from "./Artwork";
 import { ModalShell } from "./Modal";
 import {
-  dedupeWeddings, weddingPhoto,
+  dedupeWeddings, mainInvitationPhoto,
   fmtDateSafe, safeTime, daysToGo,
 } from "@/lib/wedding-shared";
 import { useAuth } from "./AuthProvider";
@@ -110,8 +110,8 @@ export function WeddingCards({ weddings, now }: { weddings: Wedding[]; now: numb
         {weddings.map((w) => (
           <article className="wedding-card clickable" key={w.id} onClick={() => setDetailFor(w)} role="button" tabIndex={0} aria-label={`See wedding details for ${w.bride_name} and ${w.groom_name}`} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetailFor(w); } }}>
             <div className="wc-art">
-              {weddingPhoto(w) ? (
-                <img loading="lazy" decoding="async" src={weddingPhoto(w) as string} alt={`${w.bride_name} and ${w.groom_name} invitation design`} />
+              {mainInvitationPhoto(w) ? (
+                <img loading="lazy" decoding="async" src={mainInvitationPhoto(w) as string} alt={`${w.bride_name} and ${w.groom_name} invitation photo`} />
               ) : (
                 <ArchArtwork variant={variantFor(w)} />
               )}
@@ -160,8 +160,8 @@ export function WeddingCards({ weddings, now }: { weddings: Wedding[]; now: numb
       {detailFor && (
         <ModalShell onClose={() => setDetailFor(null)} label="Wedding details">
             <button className="modal-close" onClick={() => setDetailFor(null)} aria-label="Close wedding details">×</button>
-            {weddingPhoto(detailFor) && (
-              <img loading="lazy" decoding="async" className="modal-photo" src={weddingPhoto(detailFor) as string} alt={`${detailFor.bride_name} and ${detailFor.groom_name}`} />
+            {mainInvitationPhoto(detailFor) && (
+              <img loading="lazy" decoding="async" className="modal-photo" src={mainInvitationPhoto(detailFor) as string} alt={`${detailFor.bride_name} and ${detailFor.groom_name} invitation photo`} />
             )}
             <div className="modal-body">
               <p className="eyebrow">{SITE_NAME}</p>

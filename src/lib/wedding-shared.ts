@@ -22,6 +22,23 @@ export type WeddingLike = {
   [key: string]: unknown;
 };
 
+/**
+ * Strict Somali mobile: +252 6x/7x/9x xxxxxxx (9 digits after 252).
+ * Returns normalized or null. Client-safe single source: the server
+ * (utils.ts) re-exports this, and the guest page uses it to check a
+ * fresh stored phone against the phone actually submitted.
+ */
+export function normalizeSomaliPhone(input: string): string | null {
+  const digits = String(input || "").replace(/[^\d]/g, "");
+  let local = "";
+  if (digits.startsWith("252") && digits.length === 12) local = digits.slice(3);
+  else if (digits.startsWith("0") && digits.length === 10) local = digits.slice(1);
+  else if (digits.length === 9) local = digits;
+  else return null;
+  if (!/^[679]\d{8}$/.test(local)) return null;
+  return "+252" + local;
+}
+
 export function normName(v: unknown): string {
   return String(v ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 }
@@ -43,28 +60,18 @@ export function normVenue(v: unknown): string {
 }
 
 /**
- * This wedding's own photo: its design photo first, then its couple
- * photo. The server rewrites legacy house-design paths and fills the
- * house fallback before data reaches the client, so no seed data is
- * needed here. Returns null when the wedding has no photo (artwork).
+ * The ONE main invitation photo for a wedding (spec §13.2), resolved
+ * the same way on every surface: design photo first, then the groom &
+ * bride (couple) photo, then null (fallback panel). Both set = design
+ * photo only; the stored couple photo is never a second layer and is
+ * never deleted or cleared. The server rewrites legacy house-design
+ * paths and fills the house fallback before data reaches the client,
+ * so no seed data is needed here.
  */
-export function weddingPhoto(w: WeddingLike | null | undefined): string | null {
+export function mainInvitationPhoto(w: WeddingLike | null | undefined): string | null {
   if (!w) return null;
   if (w.design_photo_url) return w.design_photo_url;
   if (w.couple_photo_url) return w.couple_photo_url;
-  return null;
-}
-
-/**
- * This wedding's own exact couple photo, shown as the second inset photo
- * INSIDE the invitation photo (spec §6.1). Uploaded couple photo first,
- * then that wedding's own design photo — never another couple's. A
- * wedding with neither returns null: no inset, no empty frame.
- */
-export function couplePhoto(w: WeddingLike | null | undefined): string | null {
-  if (!w) return null;
-  if (w.couple_photo_url) return w.couple_photo_url;
-  if (w.design_photo_url) return w.design_photo_url;
   return null;
 }
 
@@ -85,6 +92,28 @@ export function fmtDateSafe(iso: unknown, opts?: Intl.DateTimeFormatOptions): st
       hour: "numeric", minute: "2-digit",
     }),
   });
+}
+
+/**
+ * The one small date · venue line inside the invitation strip and the
+ * composite photo (spec §13.3/§13.6), always Mogadishu time:
+ * "12 September 2027, 4:00 pm · Safaari Grand Wedding Hall".
+ * Venue missing -> date only, no trailing dot. Date missing/invalid
+ * -> "Date to be announced" plus the venue when present.
+ */
+export function invitationDateVenueLine(startsAt: unknown, venue: unknown): string {
+  const place = String(venue ?? "").trim();
+  const t = safeTime(startsAt);
+  if (t === null) return place ? `Date to be announced · ${place}` : "Date to be announced";
+  const d = new Date(t);
+  const day = d.toLocaleDateString("en-GB", {
+    timeZone: "Africa/Mogadishu", day: "numeric", month: "long", year: "numeric",
+  });
+  const time = d.toLocaleTimeString("en-US", {
+    timeZone: "Africa/Mogadishu", hour: "numeric", minute: "2-digit", hour12: true,
+  }).toLowerCase();
+  const date = `${day}, ${time}`;
+  return place ? `${date} · ${place}` : date;
 }
 
 export function daysToGo(iso: unknown, now: number): number | null {

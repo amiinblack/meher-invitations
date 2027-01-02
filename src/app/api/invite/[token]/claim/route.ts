@@ -122,7 +122,7 @@ async function POSTHandler(req: NextRequest, { params }: { params: { token: stri
       saved: true,
       guest: {
         id: stored.id, name: stored.name, phone: stored.phone, code: stored.code,
-        claimed: true, edit_locked: true,
+        claimed: true, edit_locked: true, details_locked: true,
       },
     },
     { headers: NO_STORE }

@@ -14,17 +14,8 @@ export function makeCode(): string {
   return out;
 }
 
-/** Strict Somali mobile: +252 6x/7x/9x xxxxxxx (9 digits after 252). Returns normalized or null. */
-export function normalizeSomaliPhone(input: string): string | null {
-  const digits = String(input || "").replace(/[^\d]/g, "");
-  let local = "";
-  if (digits.startsWith("252") && digits.length === 12) local = digits.slice(3);
-  else if (digits.startsWith("0") && digits.length === 10) local = digits.slice(1);
-  else if (digits.length === 9) local = digits;
-  else return null;
-  if (!/^[679]\d{8}$/.test(local)) return null;
-  return "+252" + local;
-}
+/** Single source in wedding-shared (client-safe); re-exported for server callers. */
+export { normalizeSomaliPhone } from "./wedding-shared";
 
 export function money(cents: number): string {
   return "$" + (cents / 100).toLocaleString("en-US", { minimumFractionDigits: cents % 100 ? 2 : 0 });

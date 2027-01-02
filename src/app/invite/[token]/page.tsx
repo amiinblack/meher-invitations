@@ -1,8 +1,9 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
-import { downloadInvitationPhoto, shareInvitationPhoto, INSET_ERROR_LINE } from "@/lib/invitation-photo";
-import { weddingPhoto, couplePhoto, fmtDateSafe, safeTime } from "@/lib/wedding-shared";
+import { downloadInvitationPhoto, shareInvitationPhoto, MAIN_PHOTO_ERROR_LINE } from "@/lib/invitation-photo";
+import { mainInvitationPhoto, invitationDateVenueLine, fmtDateSafe, safeTime, normalizeSomaliPhone } from "@/lib/wedding-shared";
+import MainInvitationPhoto from "@/components/MainInvitationPhoto";
 import { fetchJson } from "@/lib/http";
 import { SITE_NAME, inviteUrl } from "@/lib/brand";
 
@@ -55,10 +56,20 @@ function InvitePageInner({ token }: { token: string }) {
       }
       setError("");
       setData(d);
-      // Prefill what Admin already wrote, so the guest only confirms.
-      // A claimed guest's inputs always mirror the database row.
-      if (d.guest.claimed) { setName(d.guest.name || ""); setPhone(d.guest.phone || ""); }
-      else {
+      // Locked in the database (claimed + details_locked, checked in,
+      // or past the edit-lock time): any stale "not saved / preview"
+      // wording from an earlier tap is gone for good, and the inputs
+      // mirror the saved row. Claimed but NOT locked means Admin
+      // unlocked the details for a correction — that guest gets the
+      // form again (below), so nothing is cleared or forced here.
+      if (d.guest.edit_locked || (d.guest.claimed && d.guest.details_locked)) {
+        setFormMsg("");
+        setMsg((prev) => (prev.startsWith("Not saved") ? "" : prev));
+        setName(d.guest.name || ""); setPhone(d.guest.phone || "");
+      } else {
+        // Unclaimed, or claimed + Admin-unlocked correction: prefill
+        // from the database row, but never overwrite what the guest
+        // is typing when the 20s/focus refresh lands.
         setName((prev) => prev || d.guest?.name || "");
         setPhone((prev) => prev || d.guest?.phone || "");
       }
@@ -86,9 +97,11 @@ function InvitePageInner({ token }: { token: string }) {
   useEffect(() => {
     let cancelled = false;
     const url = inviteUrl(token);
-    QRCode.toDataURL(url, { width: 320, margin: 1 })
+    // margin 4 = standard 4-module white quiet zone (spec §13.6),
+    // inside the same 220px scan box on the composite photo.
+    QRCode.toDataURL(url, { width: 320, margin: 4 })
       .then((v) => { if (!cancelled) setDoorQr(v); }).catch(() => {});
-    QRCode.toDataURL(inviteUrl(token, "get-paid"), { width: 320, margin: 1 })
+    QRCode.toDataURL(inviteUrl(token, "get-paid"), { width: 320, margin: 4 })
       .then((v) => { if (!cancelled) setPayQr(v); }).catch(() => {});
     return () => { cancelled = true; };
   }, [token]);
@@ -115,12 +128,20 @@ function InvitePageInner({ token }: { token: string }) {
   );
 
   const { guest, wedding, payout } = data;
-  // Live preview: as the guest types, their name appears on the strip.
-  // After Save, the saved name shows everywhere. Placeholder only when
-  // there is truly no name yet. Phone never goes on the photo.
-  // Saved + locked: the database name, exactly as refresh will read it.
-  // Not yet saved (or Admin-unlocked for correction): live typed preview.
-  const displayName = (guest.claimed && guest.edit_locked
+  // Standing details system — exactly three states:
+  //  1. Claimed + details_locked (or checked in / past edit-lock):
+  //     calm saved card, read-only, no Save, no preview warning,
+  //     strip shows the saved database name.
+  //  2. Claimed + details_locked=false (Admin unlocked): correction
+  //     form prefilled from the saved row with a calm line; one Save
+  //     relocks server-side and returns to the saved card. The strip
+  //     keeps the saved name until that Save succeeds — no preview.
+  //  3. Unclaimed: the form, with the preview warning only before
+  //     the first save; the strip live-previews the typed name.
+  // Phone never goes on the photo in any state.
+  const correction = !!guest.claimed && !guest.details_locked && !guest.edit_locked;
+  const savedLocked = !!guest.edit_locked || (!!guest.claimed && !!guest.details_locked);
+  const displayName = (guest.claimed || savedLocked
     ? (guest.name || "")
     : (name.trim() || guest.name || "")).trim();
   const dearName = displayName ? `Dear ${displayName}` : "Dear your name, you're invited";
@@ -141,9 +162,25 @@ function InvitePageInner({ token }: { token: string }) {
 
   async function claim(e: any) {
     e.preventDefault();
-    if (saving) return;
+    // Locked saved state: no Save, ever — the form is not even
+    // rendered there; this guards a stale tap. A claimed guest Admin
+    // unlocked (correction state) saves exactly once and relocks.
+    if (saving || savedLocked) return;
     setSaving(true);
     setFormMsg("");
+    // Snapshot exactly what is submitted (server trims + caps the name
+    // at 120). "Saved" below is only ever shown when a FRESH GET
+    // returns this same name + phone stored and locked — a locked row
+    // holding somebody else's/older details is NOT this guest's save.
+    const submittedName = name.trim().slice(0, 120);
+    const submittedPhone = normalizeSomaliPhone(phone);
+    const norm = (v: unknown) => String(v ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+    const storedMatchesSubmission = (g: any) =>
+      !!g && !!submittedName && !!submittedPhone &&
+      norm(g.name) === norm(submittedName) &&
+      normalizeSomaliPhone(String(g.phone || "")) === submittedPhone;
+    const alreadySavedLine = (g: any) =>
+      `Your details were not saved — this invitation is already saved${g?.name ? ` as Dear ${String(g.name).trim()}` : ""} with a different name or number. The name on your invitation above is the saved one. Contact the organizer if something is wrong.`;
     try {
       const res = await fetchJson(`/api/invite/${encodeURIComponent(token)}/claim`, {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -151,21 +188,67 @@ function InvitePageInner({ token }: { token: string }) {
       }, "Not saved — please tap Save again.");
       const d = res.data;
       if (!res.ok || d.error || !d.saved || !d.guest?.name) {
-        // Honest failure INSIDE the form, where the guest is looking.
-        // The typed name on the strip is only a preview until Save
-        // succeeds — say so, keep the form and typed values for retry.
         const line = res.error || d.error || "Not saved — please tap Save again.";
-        setFormMsg(`${line} Your name on the invitation above is only a preview until it saves.`);
+        // A second/stale Save can land after the first one already
+        // saved (or Admin locked the details): the server answers
+        // "already saved". Reload the true state — it is this
+        // guest's success ONLY if the stored details match this
+        // submission (checked next); otherwise honest not-saved.
+        const fresh = await load();
+        if (fresh?.guest?.edit_locked || (fresh?.guest?.claimed && fresh?.guest?.details_locked)) {
+          setFormMsg("");
+          // Locked is only this guest's success when the stored
+          // name + phone are the ones they just submitted. A
+          // concurrent-claim winner / re-locked old details mean
+          // THIS submission was not saved — say so honestly; the
+          // strip/saved card above already show the stored name,
+          // so no preview wording anywhere.
+          setMsg(storedMatchesSubmission(fresh.guest)
+            ? `Saved. Dear ${String(fresh.guest.name || "").trim()} — your name is saved and on your invitation photo.`
+            : alreadySavedLine(fresh.guest));
+          return;
+        }
+        if (line.startsWith("Your name and number are saved")) {
+          // The server's locked line also covers an admin-prefill
+          // mismatch on a still-unclaimed row, and a failed fresh
+          // GET confirms nothing — never repeat it as this guest's
+          // success without the stored-match proof above.
+          const honest = fresh
+            ? "Not saved — the name or number may not match what the organizer saved for this invitation. Check them and tap Save again, or contact the organizer."
+            : "Not saved yet — we could not confirm your name in the database. Please tap Save again.";
+          setFormMsg(honest);
+          setMsg(honest);
+          return;
+        }
+        // Honest failure INSIDE the form, where the guest is looking;
+        // keep the form and typed values for retry. The preview
+        // sentence belongs only to an unclaimed guest before their
+        // first save — a correction guest's strip still shows their
+        // saved name, so say that instead, never "preview".
+        setFormMsg(guest.claimed
+          ? `${line} Your saved name is still on your invitation above.`
+          : `${line} Your name on the invitation above is only a preview until it saves.`);
         setMsg(line);
         return;
       }
-      // Proof path: success only after a FRESH GET returns the saved
-      // name from the database — never from the typed preview. The strip
-      // then shows exactly what refresh/Admin/door will read.
+      // Proof path: success only after a FRESH GET returns the
+      // submitted name + phone stored and locked in the database —
+      // never from the typed preview, and never from a locked row
+      // holding different details. The strip then shows exactly
+      // what refresh/Admin/door will read.
       loadSeq.current++; // any older in-flight load must not overwrite this
       const fresh = await load();
       const storedName = String(fresh?.guest?.name || "").trim();
-      if (!fresh || !fresh.guest?.claimed || storedName !== String(d.guest.name).trim()) {
+      if (!fresh || !fresh.guest?.claimed || !fresh.guest?.edit_locked || !storedMatchesSubmission(fresh.guest)) {
+        // Locked under DIFFERENT details: this submission is not
+        // the saved one — honest already-saved wording, no "Saved",
+        // no preview sentence (the strip shows the stored name).
+        // Claimed but still unlocked / no fresh row is not proof.
+        if (fresh?.guest?.edit_locked && storedName && !storedMatchesSubmission(fresh.guest)) {
+          setFormMsg("");
+          setMsg(alreadySavedLine(fresh.guest));
+          return;
+        }
         const line = "Not saved yet — we could not confirm your name in the database. Please tap Save again.";
         setFormMsg(line); setMsg(line);
         return;
@@ -175,7 +258,9 @@ function InvitePageInner({ token }: { token: string }) {
       setFormMsg("");
       setMsg(`Saved. Dear ${storedName} — your name is saved and on your invitation photo. Refresh and it will still be here.`);
     } catch {
-      const line = "Not saved — check your connection and tap Save again. Your name above is only a preview until it saves.";
+      const line = guest.claimed
+        ? "Not saved — check your connection and tap Save again. Your saved name is still on your invitation above."
+        : "Not saved — check your connection and tap Save again. Your name above is only a preview until it saves.";
       setFormMsg(line); setMsg(line);
     } finally { setSaving(false); }
   }
@@ -202,13 +287,13 @@ function InvitePageInner({ token }: { token: string }) {
     } finally { setRequesting(false); }
   }
 
-  /** Composite invitation photo: design photo + bottom strip with name + both
-      private scans. Guest photo/phone are NEVER drawn into it — name only. */
-  function photoOpts(onInsetError?: () => void) {
+  /** Composite invitation photo: the one main photo + bottom strip
+      with name + both private scans. Guest photo/phone are NEVER
+      drawn into it — name only. */
+  function photoOpts(onMainPhotoError?: () => void) {
     return {
-      onInsetError,
-      designPhotoUrl: weddingPhoto(wedding),
-      couplePhotoUrl: couplePhoto(wedding),
+      onMainPhotoError,
+      mainPhotoUrl: mainInvitationPhoto(wedding),
       groomName: wedding.groom_name,
       brideName: wedding.bride_name,
       startsAt: wedding.starts_at,
@@ -225,9 +310,9 @@ function InvitePageInner({ token }: { token: string }) {
     if (downloading) return;
     setDownloading(true);
     try {
-      let insetFailed = false;
-      await downloadInvitationPhoto(photoOpts(() => { insetFailed = true; }));
-      if (insetFailed) setMsg(INSET_ERROR_LINE);
+      let mainPhotoFailed = false;
+      await downloadInvitationPhoto(photoOpts(() => { mainPhotoFailed = true; }));
+      if (mainPhotoFailed) setMsg(MAIN_PHOTO_ERROR_LINE);
     } catch (e: any) {
       setMsg(e?.message || "Could not download your invitation photo. Please try again.");
     } finally { setDownloading(false); }
@@ -242,14 +327,14 @@ function InvitePageInner({ token }: { token: string }) {
       const text =
         `My invitation to the meher of ${wedding.groom_name} & ${wedding.bride_name} ` +
         `on ${fmtDateSafe(wedding.starts_at)} at ${wedding.venue || ""}. My invitation link: ${link}`;
-      let insetFailed = false;
+      let mainPhotoFailed = false;
       const result = await shareInvitationPhoto({
-        ...photoOpts(() => { insetFailed = true; }),
+        ...photoOpts(() => { mainPhotoFailed = true; }),
         text,
         title: `${wedding.groom_name} & ${wedding.bride_name} — ${SITE_NAME} Invitation`,
         whatsappUrl: `https://wa.me/?text=${encodeURIComponent(text)}`,
       });
-      if (insetFailed) setMsg(INSET_ERROR_LINE);
+      if (mainPhotoFailed) setMsg(MAIN_PHOTO_ERROR_LINE);
       else if (result === "fallback") {
         setMsg("Photo downloaded. In WhatsApp, attach the photo you just downloaded — the message and link are already written.");
       }
@@ -269,35 +354,18 @@ function InvitePageInner({ token }: { token: string }) {
         {msg && <p className="admin-msg" role="status">{msg}</p>}
       </section>
 
-      {/* Design photo + bottom strip */}
+      {/* One main photo + bottom strip (spec §13.3) */}
       <div className="card invite-card">
-        {weddingPhoto(wedding) ? (
-          <div className="invite-photo-wrap">
-            <img loading="lazy" decoding="async" className="design-photo" src={weddingPhoto(wedding) as string} alt={`${wedding.bride_name} and ${wedding.groom_name} invitation design`} />
-            {couplePhoto(wedding) && (
-              <img loading="lazy" decoding="async"
-                className="couple-inset"
-                src={couplePhoto(wedding) as string}
-                alt={`${wedding.bride_name} and ${wedding.groom_name}`}
-                onError={(e) => { e.currentTarget.style.display = "none"; }}
-              />
-            )}
-          </div>
-        ) : (
-          <div className="invite-fallback">
-            <h2>{wedding.groom_name} &amp; {wedding.bride_name}</h2>
-            <p className="muted">{fmtDateSafe(wedding.starts_at)}<br />{wedding.venue}</p>
-          </div>
-        )}
+        <MainInvitationPhoto wedding={wedding} variant="guest" />
         <div className="strip">
           <div className="dear">{dearName}</div>
-          <div>{fmtDateSafe(wedding.starts_at, { day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit" })} · {wedding.venue}</div>
+          <div className="strip-date-venue">{invitationDateVenueLine(wedding.starts_at, wedding.venue)}</div>
           <div className="qr-row">
             <figure>{doorQr ? <img loading="lazy" decoding="async" className="qr" src={doorQr} alt="Door pass scan" /> : <span className="qr-placeholder" aria-hidden="true" />}<figcaption>1 · Door pass</figcaption></figure>
             <figure>{payQr ? <img loading="lazy" decoding="async" className="qr" src={payQr} alt="Get paid scan" /> : <span className="qr-placeholder" aria-hidden="true" />}
               <figcaption>2 · Get paid{wedding.payment_open ? "" : " · Secure"}</figcaption></figure>
           </div>
-          <p style={{ marginBottom: 0 }}>Code: {guest.code}</p>
+          <p className="strip-code">Code: {guest.code}</p>
         </div>
       </div>
 
@@ -322,25 +390,30 @@ function InvitePageInner({ token }: { token: string }) {
         {guest.checked_in_at && <p className="success">Checked in. Welcome!</p>}
       </section>
 
-      {guest.claimed && guest.edit_locked && (
-        <section className="card center">
-          <h3>Your details are saved</h3>
-          <p className="success">{guest.name} · {guest.phone}</p>
-          <p className="muted">Your name and number are saved. Contact the organizer if something is wrong.</p>
-          <p className="muted">Your name is on your invitation photo. Show scan 1 at the door.</p>
+      {savedLocked && (
+        <section className="card">
+          <h3 className="center">Your details are saved</h3>
+          <p className="success center" role="status">
+            {guest.name || guest.phone
+              ? <>Saved. Your name and number are saved{guest.name ? ` — Dear ${guest.name}` : ""}.</>
+              : "Your details are saved for this invitation."}
+          </p>
+          <label htmlFor="saved-guest-name">Your name</label>
+          <input id="saved-guest-name" autoComplete="name" readOnly value={guest.name || ""} placeholder="Dear your name" />
+          <label htmlFor="saved-guest-phone">Your phone</label>
+          <input id="saved-guest-phone" autoComplete="tel" readOnly value={guest.phone || ""} placeholder="+252 61 000 0000" />
+          <p className="muted center">Contact the organizer if something is wrong.</p>
+          <p className="muted center">Your name is on your invitation photo. Show scan 1 at the door.</p>
         </section>
       )}
-      {!guest.claimed && guest.edit_locked && (
-        <section className="card center">
-          <h3>Your details are saved</h3>
-          {(guest.name || guest.phone) && <p className="success">{guest.name}{guest.phone ? ` · ${guest.phone}` : ""}</p>}
-          <p className="muted">Your name and number are saved. Contact the organizer if something is wrong.</p>
-        </section>
-      )}
-      {!guest.edit_locked && (
+      {!savedLocked && (
         <form className="card" onSubmit={claim}>
           <h3>Your details</h3>
-          <p className="muted">Enter your name and number once — then they are saved and locked. Your name goes on your invitation photo. Your photo and number stay private — never on the photo.</p>
+          {correction ? (
+            <p className="success" role="status">Your details are saved{guest.name ? ` — Dear ${guest.name}` : ""}. The organizer opened them so you can correct your name or number below. Tap Save once and they are saved again.</p>
+          ) : (
+            <p className="muted">Enter your name and number once — then they are saved and locked. Your name goes on your invitation photo. Your photo and number stay private — never on the photo.</p>
+          )}
           {!guest.claimed && (guest.name || guest.phone) && (
             <p className="muted">The organizer already saved your {guest.name && guest.phone ? "name and number" : guest.name ? "name" : "number"} below. Check it, add your photo if you like, then tap Save.</p>
           )}
@@ -353,7 +426,7 @@ function InvitePageInner({ token }: { token: string }) {
                  onChange={(e) => e.target.files?.[0] && uploadGuestPhoto(e.target.files[0])} />
           {uploading && <p className="muted" role="status">Uploading your photo…</p>}
           {formMsg && <p className="error" role="alert">{formMsg}</p>}
-          {!formMsg && name.trim() && !guest.claimed && (
+          {!formMsg && name.trim() && !guest.claimed && !savedLocked && !correction && (
             <p className="muted" role="status">Preview only — tap Save and your name is saved on your invitation for good.</p>
           )}
           <p className="center"><button className={`btn${saving ? " btn-spinner" : ""}`} disabled={saving || uploading}>{saving ? "Saving…" : "Save"}</button></p>

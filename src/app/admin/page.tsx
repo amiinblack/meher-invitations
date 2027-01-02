@@ -4,8 +4,9 @@ import QRCode from "qrcode";
 import { useAuth } from "@/components/AuthProvider";
 import GateCard, { GateCardSkeleton } from "@/components/GateCard";
 import { SITE_NAME, inviteUrl } from "@/lib/brand";
-import { downloadInvitationPhoto, shareInvitationPhoto, INSET_ERROR_LINE } from "@/lib/invitation-photo";
-import { dedupeWeddings, weddingPhoto, couplePhoto, fmtDateSafe, safeTime, mogadishuInputValue, mogadishuInputToIso } from "@/lib/wedding-shared";
+import { downloadInvitationPhoto, shareInvitationPhoto, MAIN_PHOTO_ERROR_LINE } from "@/lib/invitation-photo";
+import { dedupeWeddings, mainInvitationPhoto, fmtDateSafe, safeTime, mogadishuInputValue, mogadishuInputToIso } from "@/lib/wedding-shared";
+import MainInvitationPhoto from "@/components/MainInvitationPhoto";
 import { readJson } from "@/lib/http";
 import { ModalShell } from "@/components/Modal";
 
@@ -223,7 +224,8 @@ export default function AdminPage() {
     }
   }, [detail?.wedding?.id]); // eslint-disable-line
 
-  // Generate each guest's private Door + Get paid scans from their own token.
+  // Generate each guest's private Door + Get paid scans from their own
+  // token. margin 4 = standard 4-module white quiet zone (§13.6).
   useEffect(() => {
     const guests: any[] = detail?.guests || [];
     const missing = guests.filter((g) => g.token && !qrMap[g.token]);
@@ -235,8 +237,8 @@ export default function AdminPage() {
         const url = inviteUrl(g.token);
         try {
           entries[g.token] = {
-            door: await QRCode.toDataURL(url, { width: 320, margin: 1 }),
-            pay: await QRCode.toDataURL(inviteUrl(g.token, "get-paid"), { width: 320, margin: 1 }),
+            door: await QRCode.toDataURL(url, { width: 320, margin: 4 }),
+            pay: await QRCode.toDataURL(inviteUrl(g.token, "get-paid"), { width: 320, margin: 4 }),
           };
         } catch { /* row shows a placeholder until scans are ready */ }
       }
@@ -296,30 +298,42 @@ export default function AdminPage() {
     });
   }
 
-  async function upload(bucket: string, file: File, field: string) {
-    await withBusy(`upload-${field}`, async () => {
+  /**
+   * The ONE main-photo upload (spec §13.5): writes design_photo_url
+   * (design-photos bucket) so the new photo always wins §13.2
+   * precedence and becomes the main photo immediately. Any stored
+   * couple_photo_url is left untouched. Success only after the save
+   * is verified against the returned row.
+   */
+  async function uploadMainPhoto(file: File) {
+    await withBusy("upload-main-photo", async () => {
+    // Once the upload returns a URL, ANY later failure (PATCH throw,
+    // network drop, save mismatch) is a save failure, not an upload
+    // failure — the message must say the photo is NOT saved.
+    let uploadedUrl = "";
     try {
       const fd = new FormData();
-      fd.append("file", file); fd.append("bucket", bucket);
+      fd.append("file", file); fd.append("bucket", "design-photos");
       const res = await auth.adminFetch("/api/upload", {
         method: "POST",
         body: fd,
       }, "Upload failed — please try again.");
       const d = res.data;
       if (res.ok && d.url) {
-        const saved = await api(`/api/weddings/${selected}`, "PATCH", { [field]: d.url });
-        if (saved.error || saved.wedding?.[field] !== d.url) {
-          // Uploaded is not attached: never claim success on a failed save.
-          setMsg(field === "couple_photo_url"
-            ? "Photo uploaded but NOT attached — saving failed. Please attach it again."
-            : "Photo uploaded but NOT saved. Please try again.");
+        uploadedUrl = d.url;
+        const saved = await api(`/api/weddings/${selected}`, "PATCH", { design_photo_url: d.url });
+        if (saved.error || saved.wedding?.design_photo_url !== d.url) {
+          // Uploaded is not saved: never claim success on a failed save.
+          setMsg("Photo uploaded but NOT saved. Please try again.");
           return;
         }
-        setMsg(field === "couple_photo_url" ? "Groom & bride photo attached — it now appears inside every invitation photo for this wedding." : "Photo saved.");
+        setMsg("Main photo saved — every invitation for this wedding now shows this photo.");
         loadDetail(); loadWeddings();
       } else setMsg(res.error || "Upload failed — please try again.");
     } catch {
-      setMsg("Upload failed — check your connection and try again.");
+      setMsg(uploadedUrl
+        ? "Photo uploaded but NOT saved. Please try again."
+        : "Upload failed — check your connection and try again.");
     }
     });
   }
@@ -466,16 +480,15 @@ export default function AdminPage() {
       setMsg("Could not copy automatically — press and hold the link above to copy it.");
     }
   }
-  async function guestPhotoOpts(g: any, onInsetError?: () => void) {
+  async function guestPhotoOpts(g: any, onMainPhotoError?: () => void) {
     const url = inviteLink(g);
     const scans = qrMap[g.token] || {
-      door: await QRCode.toDataURL(url, { width: 320, margin: 1 }).catch(() => ""),
-      pay: await QRCode.toDataURL(inviteUrl(g.token, "get-paid"), { width: 320, margin: 1 }).catch(() => ""),
+      door: await QRCode.toDataURL(url, { width: 320, margin: 4 }).catch(() => ""),
+      pay: await QRCode.toDataURL(inviteUrl(g.token, "get-paid"), { width: 320, margin: 4 }).catch(() => ""),
     };
     return {
-      onInsetError,
-      designPhotoUrl: weddingPhoto(w),
-      couplePhotoUrl: couplePhoto(w),
+      onMainPhotoError,
+      mainPhotoUrl: mainInvitationPhoto(w),
       groomName: w.groom_name,
       brideName: w.bride_name,
       startsAt: w.starts_at,
@@ -491,9 +504,9 @@ export default function AdminPage() {
     if (!w) return;
     await withBusy(`download-${g.id}`, async () => {
     try {
-      let insetFailed = false;
-      await downloadInvitationPhoto(await guestPhotoOpts(g, () => { insetFailed = true; }));
-      setMsg(insetFailed ? INSET_ERROR_LINE
+      let mainPhotoFailed = false;
+      await downloadInvitationPhoto(await guestPhotoOpts(g, () => { mainPhotoFailed = true; }));
+      setMsg(mainPhotoFailed ? MAIN_PHOTO_ERROR_LINE
         : `Invitation photo downloaded${g.name ? " for " + g.name : ""} — with their own two private scans.`);
     } catch (e: any) {
       setMsg(e?.message || "Could not download the invitation photo. Please try again.");
@@ -505,22 +518,19 @@ export default function AdminPage() {
     if (!w || sharingId) return;
     setSharingId(g.id);
     try {
-      let insetFailed = false;
+      let mainPhotoFailed = false;
       const result = await shareInvitationPhoto({
-        ...(await guestPhotoOpts(g, () => { insetFailed = true; })),
+        ...(await guestPhotoOpts(g, () => { mainPhotoFailed = true; })),
         text: inviteText(g),
         title: `${w.groom_name} & ${w.bride_name} — ${SITE_NAME} Invitation`,
         whatsappUrl: whatsappLink(g),
       });
       // Never claim "sent" — the site cannot know. Cancel stays quiet too.
-      if (insetFailed) setMsg(INSET_ERROR_LINE);
+      if (mainPhotoFailed) setMsg(MAIN_PHOTO_ERROR_LINE);
       else if (result === "fallback") {
         setMsg("Photo downloaded. In WhatsApp, attach the photo you just downloaded — the message and link are already written.");
       }
       // "cancelled": admin closed the share sheet — stay quiet.
-      if (!couplePhoto(w) && result !== "cancelled") {
-        setMsg("This invitation photo has no couple photo inside: no groom & bride photo is attached for this wedding yet. Attach it above so it appears inside the invitation.");
-      }
     } catch (e: any) {
       setMsg("Could not make the photo this time. Try again, or use WhatsApp link only.");
     } finally {
@@ -614,8 +624,8 @@ export default function AdminPage() {
               onClick={() => openWedding(x)} role="button" tabIndex={0}
               aria-label={`See details for ${x.bride_name} and ${x.groom_name}`}
               onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openWedding(x); } }}>
-              {weddingPhoto(x)
-                ? <img loading="lazy" decoding="async" src={weddingPhoto(x) as string} alt={`${x.bride_name} and ${x.groom_name}`} />
+              {mainInvitationPhoto(x)
+                ? <img loading="lazy" decoding="async" src={mainInvitationPhoto(x) as string} alt={`${x.bride_name} and ${x.groom_name} invitation photo`} />
                 : <div className="awc-no-photo" aria-hidden="true">{String(x.bride_name || "?").charAt(0)} &amp; {String(x.groom_name || "?").charAt(0)}</div>}
               <div className="awc-body">
                 <b>{x.bride_name} &amp; {x.groom_name}</b>
@@ -631,8 +641,8 @@ export default function AdminPage() {
       {vd && (
         <section className="card" id="wedding-details" aria-label="Wedding details">
           <h3>{vd.bride_name} &amp; {vd.groom_name} — wedding details</h3>
-          {weddingPhoto(vd) && (
-            <img loading="lazy" decoding="async" className="details-photo" src={weddingPhoto(vd) as string} alt={`${vd.bride_name} and ${vd.groom_name}`} />
+          {mainInvitationPhoto(vd) && (
+            <img loading="lazy" decoding="async" className="details-photo" src={mainInvitationPhoto(vd) as string} alt={`${vd.bride_name} and ${vd.groom_name} invitation photo`} />
           )}
           <table><tbody>
             <tr><td>Couple</td><td>{vd.bride_name} &amp; {vd.groom_name}</td></tr>
@@ -748,14 +758,6 @@ export default function AdminPage() {
               Make a personal invitation for a named guest, or blank invitations to send to anyone.
               Each one gets its own photo invitation and link, ready to send on WhatsApp.
             </p>
-            {!w.couple_photo_url && (
-              <p className="error" role="alert">
-                No groom &amp; bride photo attached yet for this wedding.{" "}
-                <button className="btn btn-ghost btn-small" onClick={() => document.getElementById("couple-photo")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
-                  Attach groom &amp; bride photo
-                </button>
-              </p>
-            )}
             <form onSubmit={makeGuests}>
               <div className="grid2">
                 <div><label>Guest name (optional)</label>
@@ -853,27 +855,7 @@ export default function AdminPage() {
               return (
                 <div key={g.id} className={`guest-row invitation-row row-enter${deletingIds[g.id] ? " row-leaving" : ""}${newInvites.some((n: any) => n.id === g.id) ? " row-new" : ""}`} style={{ animationDelay: `${Math.min(gi, 8) * 45}ms` }}>
                   <div className="invite-thumb" aria-label={`Invitation photo for ${g.name || "blank invitation"}`}>
-                    {weddingPhoto(w) ? (
-                      <div className="invite-thumb-photo">
-                        <img loading="lazy" decoding="async"
-                          className="invite-thumb-design"
-                          src={weddingPhoto(w) as string}
-                          alt={`${w.bride_name} and ${w.groom_name} invitation design`}
-                        />
-                        {couplePhoto(w) && (
-                          <img loading="lazy" decoding="async"
-                            className="invite-thumb-inset"
-                            src={couplePhoto(w) as string}
-                            alt={`${w.bride_name} and ${w.groom_name}`}
-                            onError={(e) => { e.currentTarget.style.display = "none"; }}
-                          />
-                        )}
-                      </div>
-                    ) : (
-                      <div className="invite-thumb-design invite-thumb-no-photo" aria-hidden="true">
-                        {w.bride_name} &amp; {w.groom_name}
-                      </div>
-                    )}
+                    <MainInvitationPhoto wedding={w} variant="thumb" />
                     <div className="invite-thumb-strip">
                       <div className="invite-thumb-dear">{dearName}</div>
                       <div className="invite-thumb-scans">
@@ -962,30 +944,41 @@ export default function AdminPage() {
           </section>
 
 
-          <section className="card" id="couple-photo">
-            <h3>Attach groom &amp; bride photo</h3>
+          <section className="card" id="main-invitation-photo">
+            <h3>Main invitation photo</h3>
             <p className="muted">
-              This exact photo of {w.groom_name} &amp; {w.bride_name} appears inside every
-              invitation photo for this wedding — in the list below, on the guest&apos;s page,
-              and in the WhatsApp photo you send.
+              One photo for every invitation for {w.groom_name} &amp; {w.bride_name} — the groom
+              and bride photo, or your design photo. It is the only photo on the invitation,
+              above each guest&apos;s name and two scans.
             </p>
-            {couplePhoto(w) && (
-              <p className="center">
-                <img loading="lazy" decoding="async" src={couplePhoto(w) as string} alt={`${w.bride_name} and ${w.groom_name}`}
-                     style={{ maxWidth: 180, width: "100%", aspectRatio: "4 / 5", objectFit: "contain", background: "#fff", borderRadius: "90px 90px 14px 14px", border: "3px solid #0b6b3a" }} />
+            <div className="main-photo-preview">
+              <MainInvitationPhoto wedding={w} variant="preview" />
+            </div>
+            {mainInvitationPhoto(w) ? (
+              <p className="muted center">This photo is on every invitation for this wedding now.</p>
+            ) : (
+              <p className="muted center">
+                No main photo yet. Invitations show {w.groom_name} &amp; {w.bride_name}&apos;s names
+                until you upload one.
               </p>
             )}
-            {!w.couple_photo_url && (
-              <p className="error" role="alert">
-                No groom &amp; bride photo attached yet for this wedding — attach one now so it
-                appears inside the invitation photo.
-                {couplePhoto(w) ? " The design photo is shown inside until you attach the couple photo." : ""}
-              </p>
+            {w.is_permanent ? (
+              <p className="muted center">This design photo is the main invitation photo for this wedding.</p>
+            ) : (
+              <>
+                <label htmlFor="main-photo-upload">
+                  {mainInvitationPhoto(w) ? "Change main photo" : "Upload main photo"}
+                </label>
+                <input id="main-photo-upload" type="file" accept="image/jpeg,image/png,image/webp"
+                       disabled={busy["upload-main-photo"]}
+                       onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) uploadMainPhoto(f); }} />
+                <p className="muted" style={{ fontSize: "0.85rem", margin: "0 0 6px" }}>
+                  Portrait photo works best. Keep the groom and bride in the centre — the
+                  invitation frame is tall and the edges may be trimmed. JPG, PNG or WebP.
+                </p>
+                {busy["upload-main-photo"] && <p className="muted" role="status">Uploading photo…</p>}
+              </>
             )}
-            <label>{w.couple_photo_url ? "Change groom & bride photo" : "Attach groom & bride photo"}</label>
-            <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy["upload-couple_photo_url"]}
-                   onChange={(e) => e.target.files?.[0] && upload("couple-photos", e.target.files[0], "couple_photo_url")} />
-            {busy["upload-couple_photo_url"] && <p className="muted" role="status">Uploading photo…</p>}
           </section>
 
           <section className="card">
@@ -1022,19 +1015,6 @@ export default function AdminPage() {
                 </div>
               </div>
               {payMsg && <p className="admin-msg" role="status">{payMsg}</p>}
-            </div>
-            <div className="grid2">
-              <div><label>Design photo (you bring it)</label>
-                <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy["upload-design_photo_url"]}
-                       onChange={(e) => e.target.files?.[0] && upload("design-photos", e.target.files[0], "design_photo_url")} />
-                {busy["upload-design_photo_url"] && <p className="muted" role="status">Uploading photo…</p>}</div>
-              <div><label>Couple photo</label>
-                <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy["upload-couple_photo_url"]}
-                       onChange={(e) => e.target.files?.[0] && upload("couple-photos", e.target.files[0], "couple_photo_url")} />
-                {busy["upload-couple_photo_url"] && <p className="muted" role="status">Uploading photo…</p>}
-                <p className="muted" style={{ fontSize: "0.85rem", margin: "6px 0 0" }}>
-                  Add the couple&apos;s photo and it will appear inside every invitation photo for this wedding.
-                </p></div>
             </div>
             {detail.dashboard && (
               <table><tbody>
