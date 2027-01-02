@@ -82,7 +82,7 @@ export default function TopNav() {
   }, []);
 
   // Admin active pill glides to the current link instead of jumping;
-  // on the phone strip the active link is scrolled into view.
+  // on the phone row the active link is scrolled into view.
   useEffect(() => {
     const measure = () => {
       const nav = navRef.current;

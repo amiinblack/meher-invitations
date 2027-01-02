@@ -92,7 +92,7 @@ export const FAQ = {
   },
   ownDesign: {
     q: "Can I use my own meher invitation design photo?",
-    a: "Yes. Bring your own design photo on the order form, or choose Maroon, Ivory Gold, Blush Rose or Midnight. We add each guest's name and the two scans, Door and Get paid.",
+    a: "Yes. Bring your own design photo on the order form, or choose Maroon, Ivory Gold, Blush Rose or Midnight. We add each guest's name and the two scans, Door and Get paid, over the bottom of the photo.",
   },
   lostLink: {
     q: "What if a guest loses their invitation link?",
@@ -181,7 +181,7 @@ export const PAGE_SOMALI: PublicPageContent = {
     {
       h2: "Designs for your meher",
       paras: [
-        "Choose Maroon, Ivory Gold, Blush Rose or Midnight, or bring your own design photo and we will add the bottom strip with each guest's name and the two scans. Every design carries the same welcome and the same payment-secure promise — only the look changes.",
+        "Choose Maroon, Ivory Gold, Blush Rose or Midnight, or bring your own design photo and we will add each guest's name and the two scans over the bottom of the photo. Every design carries the same welcome and the same payment-secure promise — only the look changes.",
       ],
       link: { href: "/meher-invitation-designs", label: "Meher invitation designs" },
     },
@@ -196,19 +196,19 @@ export const PAGE_DESIGNS: PublicPageContent = {
   description:
     "Maroon, Ivory Gold, Blush Rose and Midnight meher invitation designs — or bring your own photo. Each guest's name and two scans, Door and Get paid, on every invitation.",
   h1: "Meher Invitation Designs",
-  opening: `Choose a ${SITE_NAME} meher invitation design — Maroon, Ivory Gold, Blush Rose or Midnight — or bring your own design photo. We add each guest's name and the two scans, Door and Get paid, so every invitation is personal to one guest.`,
+  opening: `Choose a ${SITE_NAME} meher invitation design — Maroon, Ivory Gold, Blush Rose or Midnight — or bring your own design photo. We add each guest's name and the two scans, Door and Get paid, over the bottom of the photo, so every invitation is personal to one guest.`,
   sections: [
     {
       h2: "Four designs, ready for your meher",
       paras: [
-        "Each design is a full invitation photo with room for your names and your day, finished with the Casuumad bottom strip that carries the guest's name and the two scans. Pick the look that feels like your meher, then order that design and tell us your names, hall and guest count.",
+        "Each design is a full invitation photo with room for your names and your day, finished with each guest's name and the two scans over the bottom of the photo. Pick the look that feels like your meher, then order that design and tell us your names, hall and guest count.",
       ],
       designs: true,
     },
     {
       h2: "Bring your own design photo",
       paras: [
-        "Already have a design you love? Bring your own design photo on the order form. We keep your artwork as it is and add the bottom strip with each guest's name and the two scans, Door and Get paid, so your design gains the welcome and the payment-secure promise without losing its look.",
+        "Already have a design you love? Bring your own design photo on the order form. We keep your artwork as it is and add each guest's name and the two scans, Door and Get paid, over the bottom of the photo, so your design gains the welcome and the payment-secure promise without losing its look.",
         "This is the right choice when a designer has already made your invitation, when your family has a style in mind, or when you want the invitation to match your hall, your colours or your outfits on the day.",
       ],
       link: { href: "/order", label: "Order with your own design photo" },
@@ -223,7 +223,7 @@ export const PAGE_DESIGNS: PublicPageContent = {
     {
       h2: "Two scans on every design",
       paras: [
-        "Whichever design you choose, the bottom strip carries the same two scans. Scan 1 · Door welcomes the guest in by name at the hall. Scan 2 · Get paid is where they submit their phone, holder name and wallet when we open it at the wedding. Payment secure — no one leaves until paid, and no one leaves with 2 people's money.",
+        "Whichever design you choose, the bottom of the photo carries the same two scans. Scan 1 · Door welcomes the guest in by name at the hall. Scan 2 · Get paid is where they submit their phone, holder name and wallet when we open it at the wedding. Payment secure — no one leaves until paid, and no one leaves with 2 people's money.",
         "The scans shown in our artwork are illustration only. Real scans are personal: each guest's own invitation carries their own two scans, safe in their hands.",
       ],
       scans: true,
@@ -306,7 +306,7 @@ export const PUBLIC_PAGES = [
 export const KEY_FACTS = [
   "Based in Mogadishu, Somalia. English-language service.",
   "Every guest receives one personal invitation link with their name on the invitation photo.",
-  "Two scans on every invitation: 1 · Door for check-in by name at the hall, 2 · Get paid for the guest sooryo.",
+  "Two scans over the bottom of every invitation photo: 1 · Door for check-in by name at the hall, 2 · Get paid for the guest sooryo.",
   "Guests receive sooryo on EVC Plus, eDahab or Jeeb — the guest chooses their wallet.",
   "The family holds the money safely until Casuumad pays every guest ourselves. Payment secure — no one leaves until paid, and no one leaves with 2 people's money.",
   "One sooryo per guest. Guests submit phone, holder name and wallet, then wait 5 minutes to get paid.",

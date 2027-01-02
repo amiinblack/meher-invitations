@@ -12,7 +12,7 @@ const NOT_SAVED = "Not saved — please tap Save again. If it keeps failing, con
 /**
  * Guest fills name + phone (+ optional own photo) once, then locked.
  * Guest photo/phone are stored for Admin and NEVER rendered into the
- * invitation photo or bottom strip — name only.
+ * invitation photo overlay — name only.
  *
  * Persistence contract: success is returned ONLY after the guests row is
  * re-read from Supabase and the stored name/phone/claimed/details_locked

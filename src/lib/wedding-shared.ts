@@ -95,8 +95,8 @@ export function fmtDateSafe(iso: unknown, opts?: Intl.DateTimeFormatOptions): st
 }
 
 /**
- * The one small date · venue line inside the invitation strip and the
- * composite photo (spec §13.3/§13.6), always Mogadishu time:
+ * The one small date · venue line in the invitation overlay and the
+ * composite photo (spec §14.3/§14.5), always Mogadishu time:
  * "12 September 2027, 4:00 pm · Safaari Grand Wedding Hall".
  * Venue missing -> date only, no trailing dot. Date missing/invalid
  * -> "Date to be announced" plus the venue when present.

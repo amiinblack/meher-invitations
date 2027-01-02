@@ -1247,3 +1247,117 @@ One builder for Admin download, guest download, Admin WhatsApp, and guest share 
 
 **Regression**
 166. [ ] No horizontal overflow at 360/768/1280 on guest page and Admin (signed-in); focus rings and ≥44px targets; reduced-motion respected; §§5–12 checklists still pass as amended by §13.1 (gate, hidden Admin, nav sizes, homepage designs, door/payments, order flow, SEO pages, §8 smoothness); checker report separates **built**, **verified live**, **still pending**, with guest-card, Admin-thumbnail, preview, and downloaded-PNG screenshots of the same wedding attached.
+
+---
+
+## 14. No green bottom strip — name, date and two scans over the photo's bottom (2 Jan 2027)
+
+User's words (2 Jan 2027, 20:22 EAT): *"Now i want you to remove the green background of the buttom the scans and those things will be over the photi on its bottom"*
+
+**Plain meaning:** the solid green block under the photo is gone. The invitation is the one main photo (§13) and nothing below it; the guest's Dear-name (or its placeholder), the date · venue line, and their two private scans sit **over the bottom of the photo itself**. There is no green rectangle, no second background, and no extra height added under the photo — the photo is the whole invitation, top to bottom.
+
+### 14.1 What this section supersedes
+
+- **§13.3's strip is retired:** no `.strip` block under the guest photo, no deep-emerald background, no strip padding adding height. The guest card is exactly the 9:16 main photo with the §14.3 overlay on its bottom, nothing else inside the card.
+- **§13.4's thumbnail strip is retired:** the Admin thumbnail is the 9:16 main photo with the same overlay (§14.4); there is no `.invite-thumb-strip` block under it.
+- **§13.6's canvas is retired in part:** composite is **900 × 1600** (the photo alone), not 900 × 2030. The 430px strip, its `#07331d` fill, and the `CASUUMAD` eyebrow drawn in it are deleted; name/date/scans are drawn over the photo's bottom per §14.5. Everything else in §13.6 stands (one builder, scans non-negotiable, main-photo failure message, filename, §6.2 WhatsApp flow).
+- **§13.5 copy amended:** the main-photo card line now reads `One photo for every invitation for [groom] & [bride] — the groom and bride photo, or your design photo. It is the only photo on the invitation, with each guest's name and two scans over its bottom.` The upload helper now reads `Portrait photo works best. Keep the groom and bride in the upper half — each guest's name and two scans sit over the bottom of the photo, and the edges may be trimmed. JPG, PNG or WebP.` Preview treatment changes per §14.4.
+- **§13.7 states table stands** with "strip" read as "§14.3 overlay" everywhere; the fallback panel now carries the overlay too (§14.6).
+- **Checklist items 152, 156, 157, 158 and 165 are amended** by §14.8 (items 167+); their strip/canvas assertions no longer apply. All other §§5–13 items stand as amended before: one-photo precedence (§13.2, no inset ever returns), multi-wedding separation, guest name only in the invitation (guest photo/phone never), two private scans per guest, Get paid hidden until Admin opens it, benefit copy, English only, white/deep emerald site chrome, §8 smoothness, §§9–12 gate/nav/homepage/designs.
+- **Public copy sweep:** visitor-facing strings that promise a "bottom strip" (designs/SEO/FAQ copy describing how invitations are made) are reworded to the truth, e.g. `We add each guest's name and the two scans, Door and Get paid, over the bottom of the photo.` Meaning, benefit lines, and schema/llms parity (§11.9) are kept; no other copy change rides along.
+
+### 14.2 The overlay rule — over the photo, never a block under it
+
+- **One frame, one height.** Every invitation surface is the single 9:16 main-photo frame (§13.2 source, `object-fit: cover`, `object-position: 50% 50%`, centre crop — all unchanged). Removing the strip removes its height: guest card, Admin thumbnail, preview and composite are each exactly as tall as the 9:16 photo, no more.
+- **Bottom-anchored, compact.** The overlay content (Dear-name, date · venue, scan row, labels) is anchored to the photo's bottom edge and grows upward only as far as its content needs (§14.3). Normal single-line content occupies the bottom **≈28% of the photo height**; the couple's faces in the upper half are never covered by content. No content is centred vertically, nothing floats mid-photo.
+- **No solid background of any colour.** No emerald/green block, no white/black panel, no rounded card behind the text, no border-top line, no hard-edged rectangle, no backdrop-blur panel. The photo shows through everywhere except the two white scan cards (§14.3), which are the only solid elements in the overlay.
+- **Readability comes from a soft gradient + shadow, specified exactly** (white text must survive a white/ivory design bottom, a bright dress, or a busy hall photo — shadow alone cannot do that):
+  - One linear gradient over the photo's lower portion: fully transparent at **55% of photo height**, deepening smoothly to `rgba(3, 32, 20, 0.78)` at the bottom edge (a translucent near-black emerald — the photo still visibly shows through it; it is a shade, not a background). The fade spans at least 18% of photo height with no visible top edge or banding step. It is always on, on every photo — never switched by detecting photo brightness, so every guest's invitation looks the same.
+  - Overlay text is white with a soft shadow (`0 1px 8px rgba(0,0,0,.55)` plus a tight `0 0 2px rgba(0,0,0,.45)`), identical on screen and in the composite. No text outline/stroke, no glow.
+  - The gradient is part of the invitation image itself: it is baked into the downloadable PNG and WhatsApp photo exactly as on screen (§14.5), never a screen-only effect the file lacks.
+- **Identical proportions on every surface.** All overlay sizes are defined as **% of invitation width W** (§14.3 table) and scale linearly: guest card, Admin thumbnail, Admin preview, downloadable PNG and WhatsApp file are the same composition at different sizes. On screen this is implemented with container-relative sizing (e.g. `container-type: inline-size` + `cqw` units, or equivalent) so a 328px phone card and a 500px desktop card are true scale copies, not breakpoint redesigns. The only permitted surface differences are the ones that exist today: thumbnail scan labels are short (`1 · Door` / `2 · Get paid`), guest/composite labels are full (§14.3), and the guest code line leaves the card (§14.3).
+- **Nothing else over the photo:** no logo, eyebrow, badge, watermark, arch, frame, or second photo returns. The `CASUUMAD` eyebrow from the old strip is not redrawn over the photo.
+
+### 14.3 Guest invitation card — exact overlay layout
+
+The card is the 9:16 photo (max-width **500px**, centred, standard card radius + `overflow: hidden` on all four corners now that no strip squares the bottom) with this overlay, top to bottom, centred, side padding **4.5% of W**:
+
+| Element | Size (% of W) | At 360px phone (W≈328) | At 768/desktop (W=500) | Composite (W=900) |
+|---|---|---|---|---|
+| Dear-name line | font **6.4%**, serif bold, line-height 1.18 | ≈21px | 32px | ≈58px |
+| Gap | 0.9% | ≈3px | 5px | 8px |
+| Date · venue line | font **4.3%**, regular, line-height 1.25 | ≈14px | 21px | ≈39px |
+| Gap | 2.2% | ≈7px | 11px | 20px |
+| Each scan card (white, outer) | **26.7%** square, radius 1.8%, padding 1.1% | ≈88px | 133px | 240px |
+| Scan image inside card | **24.4%** square | ≈80px | 122px | 220px |
+| Gap between the two cards | 6.7% | ≈22px | 33px | 60px |
+| Gap card → label | 1.1% | ≈4px | 6px | 10px |
+| Scan labels | font **3.9%**, weight 600–700 | ≈13px | 19px | ≈35px |
+| Bottom padding (labels → photo edge) | 4% | ≈13px | 20px | 36px |
+
+Normal single-line overlay height ≈ **52% of W ≈ 28% of photo height** (≈171px on a 360px phone, ≈472px of the 1600px composite). The scan row plus labels are fixed to the bottom (bottom padding never changes); the name/date block sits directly above the scans and is the only part that can grow (§14.7).
+
+- **Dear-name:** `Dear [guest name]` once saved; placeholder `Dear your name, you're invited` while blank — exact strings unchanged from §13.3. The saved name on the photo is the database name (refresh-proof, §7/§13 behaviour unchanged); the placeholder is never replaced by a typed-but-unsaved name.
+- **Date · venue:** one line, same content and missing-value rules as §13.3 (`12 September 2027, 4:00 pm · Safaari Grand Wedding Hall`; venue missing → date only; date missing → `Date to be announced` + venue if present). It is the only date/venue line on the invitation.
+- **Scan cards:** each scan sits on its own **white rounded card** with the QR's white quiet zone fully inside the card — the card padding (1.1% of W) plus the QR's generated 4-module margin guarantee the quiet zone stays white against any photo and after WhatsApp compression; the card radius never clips a QR module. Soft shadow under each card (`0 2px 10px rgba(0,0,0,.35)` scaled) so the cards lift off the photo. Labels centred under their cards, white, exactly `1 · Door pass` and `2 · Get paid` (`2 · Get paid · Secure` while Get paid is closed, as today). Guest scans remain images, not buttons (no dead tap target); while scans load, two white placeholder cards of identical size hold the space (no layout shift, no green placeholder).
+- **Guest code leaves the card:** `Code: XXXX` moves to one small muted centred line **below the card**, above the Share/Download buttons — still visible as the door fallback, no longer over the photo, and still never in the thumbnail or composite. This keeps the overlay identical across surfaces.
+- **Below the card, unchanged:** Share / Download / How to get there buttons, route section, countdown, details form, Get paid flow — all exactly as today. The page simply gets shorter by the old strip height.
+- Loading: reserved 9:16 frame with pale skeleton; overlay text/cards render over the skeleton in final position so nothing jumps when the photo fades in. Photo fails → fallback panel with overlay (§14.6), no broken icon, no guest-facing error banner.
+
+### 14.4 Admin thumbnail and main-photo preview
+
+- **Thumbnail** (every guest row in "Invitations made"): the same 9:16 photo + same §14.3 overlay at the same % proportions, short labels `1 · Door` / `2 · Get paid` (as today), tap-a-scan-to-enlarge unchanged (the whole white scan card is the tap target, focus ring visible, aria-labels unchanged). Because the strip height is gone, the thumbnail **widens to stay legible**: **180px** desktop (320px tall; Dear ≈12px, scan image ≈44px) and **220px centred** on phone ≤560px (391px tall; Dear ≈14px, scan image ≈54px) — roughly today's total thumbnail height, now all photo. The thumbnail is an identification preview, not a scanning surface: the guest's name also appears in the row text, and enlarge remains the way to see a scan big. Row layout, search, filters, counts, actions and refresh persistence (§7) are unchanged; rows must not overflow at 360px.
+- **"Just made" rows:** still no thumbnail (as today); their WhatsApp/Download produce the §14.5 composite.
+- **Main-photo preview** (§13.5 card): max-width **240px**, the exact 9:16 crop **with the overlay shown** so Admin can see what the bottom of their photo will carry before sending: placeholder Dear-name (`Dear your name, you're invited`), the wedding's real date · venue line, and two **blank white placeholder cards** with the full labels — no fake QR pattern that could be mistaken for or scanned as a real scan, no real guest's name or scans. Preview is not a button. House four: same preview, still no upload control (§13.5 stands).
+- **Wedding browsing cards/modal, homepage designs showcase, order design preview:** unchanged (§13.4) — these show the main/design photo without the guest overlay; no name/scans/gradient are added to them. The overlay belongs only to a guest's personal invitation (card, thumbnail, preview mock, file).
+
+### 14.5 Composite photo — download and WhatsApp (identical file)
+
+One builder for Admin download, guest download, Admin WhatsApp and guest share, as today — the file is identical whoever makes it for that guest, and identical in composition to the guest card and thumbnail.
+
+- **Canvas: 900 × 1600px PNG** (9:16, the photo alone). No strip is appended; nothing is drawn below the photo because there is no below.
+- **Draw order:** (1) main photo cover + centre crop filling 0,0–900,1600 edge to edge (or fallback panel, §14.6); (2) the §14.2 gradient (transparent at y=880, `rgba(3,32,20,0.78)` at y=1600); (3) Dear-name and date · venue in white with the §14.2 shadow at the §14.3 sizes (Dear ≈58px bold serif, date · venue ≈39px, side margin 40px, text width 820px); (4) two white rounded scan cards 240×240px (radius 16px, soft shadow), scan images 220×220px centred in them, cards at x=180 and x=480 (60px gap, row centred); (5) labels ≈35px bold white with shadow under the cards, `1 · Door pass` / `2 · Get paid` (`· Secure` while closed), bottom padding 36px. No eyebrow, no guest code, no guest phone/photo in the file.
+- **Scans are non-negotiable** (§13.6 stands): either scan undrawable → no file, existing plain scan error; each guest's scans from their own token only; two guests' files differ only in Dear-name and scans.
+- **Main-photo failure** (§13.6 stands): file still made with fallback panel + overlay + both scans, and the existing `The main photo could not be added this time…` line shows; a wedding with no photo uses the fallback by design with no warning.
+- **WhatsApp flow** (§6.2 stands unchanged): `WhatsApp photo + link` primary, `Making photo…` busy state, share sheet with PNG + caption containing the full personal link, gallery never opens, cancel quiet, desktop fallback as today. Filename unchanged. The shorter canvas should reduce file size; checker records the real size against the ~2 MB target, and scans are never shrunk or blurred to hit it.
+
+### 14.6 Fallback (no photo, or photo failed) — intentional, same overlay
+
+- Same 9:16 frame, same pale emerald-to-white panel (§13.3), couple names in serif + date + venue — but the names block is centred in the **upper 55%** of the frame so it never collides with the overlay.
+- The **identical overlay** (gradient, white Dear-name/date, white scan cards + labels) sits over the panel's bottom exactly as over a photo. The gradient over the pale panel reads as a deliberate deep-emerald fade grounding the scans — not a missing-photo error, no empty frame, no silhouette, no photo icon, no warning line for the guest.
+- Identical on guest card, thumbnail, preview and composite. A broken photo URL behaves the same on screen; in the file it additionally triggers the §13.6 main-photo message (§14.5).
+
+### 14.7 Long names, long venues, wrapping — grow up, never clip
+
+- Dear-name wraps to at most **two lines**, date · venue to at most **two lines**; never truncated, never ellipsised, never clipped at the photo edges, on any surface. A single unbroken long word breaks by character rather than overflowing (existing composite wrap behaviour is reused, not reinvented).
+- Growth order: (1) wrap at full §14.3 sizes — the name/date block grows **upward** over the gradient, scan row and bottom padding stay fixed; (2) only if the wrapped block would push total overlay content past **36% of photo height**, shrink Dear and date fonts proportionally (composite floors: Dear 42px, date 30px; screen floors are the same % of W) until it fits. Server caps (120-char name, 200-char venue) fit inside these rules as they did in the strip.
+- The gradient does not move or deepen for long text — its 55% start already sits above the tallest permitted overlay. Faces in the upper half stay uncovered even in the two-line worst case.
+- Placeholder vs saved name, Get paid open vs closed (`· Secure`), and blank-vs-named guests behave exactly as §13.7; only their position (over the photo) changes.
+
+### 14.8 Dead code, accessibility, responsive
+
+- **Deleted, not hidden** (developer proves by grep, checker repeats it): the guest `.strip` block and its green gradient background, `.invite-thumb-strip` and its green gradient, the canvas strip fill (`fillRect` strip / `#07331d` strip background) and strip-height canvas math, the composite `CASUUMAD` eyebrow, and any `bottom strip` wording in visitor-facing strings (§14.1). Overlay classes replace them (e.g. `.invite-overlay`); no `display:none` or commented-out strip ships. Site chrome keeps its emerald (nav, buttons, footer) — only the invitation's green block is removed.
+- Overlay text is real text on screen (selectable, screen-reader readable in DOM order: Dear-name, date · venue, scan labels with existing alt text); the gradient and shadows are decorative. Contrast of white overlay text is judged against the gradient's darkest stop, not the raw photo.
+- No horizontal overflow at **360 / 768 / 1280** on guest page or Admin; guest card W≈328px at 360 (overlay per §14.3 table), W=500px at 768 and 1280; Admin thumbnail 220px phone / 180px at 768+. Focus rings and ≥44px targets stand (thumbnail scan cards at 220px wide are ≈59px targets); `prefers-reduced-motion` respected; no layout shift when photo or scans load.
+
+### 14.9 Acceptance checklist — addendum (Agency 3 checker; continues §13 numbering)
+
+**No green block, overlay over the photo**
+167. [ ] Guest invitation at 360/768/1280: card is exactly the 9:16 main photo — no green (or any solid) block below it, no strip height, no border line at the photo's bottom; Dear-name or `Dear your name, you're invited`, one date · venue line, both labelled white scan cards sit over the photo's bottom; `Code: XXXX` appears below the card, not over the photo; nothing else inside the card.
+168. [ ] Readability proven on the hardest photos: ivory/white-bottom design, bright dress photo, busy hall photo, and each house design — white Dear-name, date · venue and both labels are clearly readable; gradient has no visible top edge or hard band, photo visibly shows through it, no solid panel behind text, no text outline; faces in the upper half uncovered.
+169. [ ] Measured proportions match §14.3 at W≈328 (360px), W=500 (768/1280) and in the composite: Dear/date/label font sizes, 26.7% scan cards with white quiet zones unclipped by the radius, bottom padding 4% of W, single-line overlay ≈28% of photo height; guest card is a true scale copy at both widths (no breakpoint redesign).
+
+**Same invitation on every surface**
+170. [ ] Same wedding side by side — guest card, Admin thumbnail, Admin preview, downloaded PNG, WhatsApp-received photo: identical photo, identical centre crop, identical overlay composition and gradient; preview shows placeholder name + blank white cards (no fake/scannable QR, no real guest data); two guests differ only in Dear-name, scans and link (compare scans enlarged).
+171. [ ] Admin thumbnail: 180px desktop / 220px phone, photo-only height (no strip), overlay with short labels `1 · Door` / `2 · Get paid`, tap-scan enlarge works with focus ring; list/search/filters/counts/refresh persistence (§7) unbroken; browsing cards/modal and homepage designs show no guest overlay.
+172. [ ] Composite file measured: PNG **900×1600**, photo edge to edge, gradient transparent at 55% height deepening to `rgba(3,32,20,0.78)` at the bottom, Dear/date/labels white with soft shadow at §14.3 sizes, two 240px white cards with 220px scans and correct labels (`· Secure` when Get paid closed), no eyebrow/code/phone/guest photo; file size recorded.
+
+**States and edge cases**
+173. [ ] Blank guest shows the placeholder and named guest shows `Dear [name]` over the photo on card, thumbnail and file; saved name survives refresh on the photo; Get paid open/closed label correct everywhere; door check-in with scan 1 from the guest card and from the downloaded/WhatsApp photo both scan successfully at arm's length, Get paid flow unchanged.
+174. [ ] Long guest name and long venue (near server caps): Dear and date · venue wrap to ≤2 lines each, grow upward, shrink only past the 36%-of-height cap, never ellipsis/clip/overflow at 360px or in the file; scan row and bottom padding do not move.
+175. [ ] No-photo wedding and broken-photo-URL wedding: fallback panel with names in the upper 55% and the identical overlay over its bottom on card, thumbnail, preview and file — intentional look, no broken icon, no empty frame; broken URL additionally shows the §13.6 main-photo message for download/share, no-photo shows no warning; missing scan still fails loudly with no file.
+176. [ ] Real phone: `WhatsApp photo + link` → `Making photo…` → share sheet with the 900×1600 overlay composite + caption with the full personal link → WhatsApp receives photo and link together, scans readable after WhatsApp compression; gallery never opens; cancel quiet, nothing marked sent; desktop fallback unchanged (§6.2).
+
+**Dead code and regression**
+177. [ ] Dead-code grep: no guest `.strip` / `.invite-thumb-strip` green backgrounds, no canvas strip fill or 2030px canvas math, no composite eyebrow, no `bottom strip` in visitor-facing strings; no `display:none`/commented-out strip ships; Admin main-photo card shows the §14.1 line/helper and §14.4 preview.
+178. [ ] No horizontal overflow at 360/768/1280 on guest page and Admin (signed-in); overlay text is real selectable text; focus rings, ≥44px targets, reduced-motion respected; §§5–13 checklists still pass as amended by §14.1 (one-photo precedence, no inset, gate, hidden Admin, nav, homepage designs, door/payments, order flow, SEO pages, §8 smoothness); checker report separates **built**, **verified live**, **still pending**, with guest-card (360 + desktop), Admin-thumbnail, preview and downloaded-PNG screenshots of the same wedding — including one bright/ivory-bottom photo — attached.

@@ -4,6 +4,7 @@ import QRCode from "qrcode";
 import { downloadInvitationPhoto, shareInvitationPhoto, MAIN_PHOTO_ERROR_LINE } from "@/lib/invitation-photo";
 import { mainInvitationPhoto, invitationDateVenueLine, fmtDateSafe, safeTime, normalizeSomaliPhone } from "@/lib/wedding-shared";
 import MainInvitationPhoto from "@/components/MainInvitationPhoto";
+import InvitationOverlay from "@/components/InvitationOverlay";
 import { fetchJson } from "@/lib/http";
 import { SITE_NAME, inviteUrl } from "@/lib/brand";
 
@@ -96,6 +97,9 @@ function InvitePageInner({ token }: { token: string }) {
   }, [load]);
   useEffect(() => {
     let cancelled = false;
+    // Never carry a previous token's private scans into this one:
+    // clear first, placeholders hold the space until these generate.
+    setDoorQr(""); setPayQr("");
     const url = inviteUrl(token);
     // margin 4 = standard 4-module white quiet zone (spec §13.6),
     // inside the same 220px scan box on the composite photo.
@@ -115,11 +119,16 @@ function InvitePageInner({ token }: { token: string }) {
         <div className="skeleton skeleton-line" style={{ width: "75%", height: 34, margin: "0 auto" }} />
       </section>
       <div className="card invite-card" aria-hidden="true">
-        <div className="skeleton invite-photo-skeleton" />
-        <div className="strip">
-          <div className="skeleton skeleton-line" style={{ width: "50%", margin: "0 auto 16px" }} />
-          <div className="qr-row">
-            <span className="qr-placeholder skeleton" /><span className="qr-placeholder skeleton" />
+        <div className="main-photo-frame">
+          <div className="skeleton invite-photo-skeleton" />
+          <div className="invite-overlay-shade" />
+          <div className="invite-overlay">
+            <div className="invite-overlay-skeleton-line" style={{ width: "55%" }} />
+            <div className="invite-overlay-skeleton-line" style={{ width: "70%", height: "3cqw", marginTop: "2.5cqw" }} />
+            <div className="invite-overlay-scans">
+              <figure><span className="invite-scan-card" /><figcaption>1 · Door pass</figcaption></figure>
+              <figure><span className="invite-scan-card" /><figcaption>2 · Get paid</figcaption></figure>
+            </div>
           </div>
         </div>
       </div>
@@ -131,13 +140,13 @@ function InvitePageInner({ token }: { token: string }) {
   // Standing details system — exactly three states:
   //  1. Claimed + details_locked (or checked in / past edit-lock):
   //     calm saved card, read-only, no Save, no preview warning,
-  //     strip shows the saved database name.
+  //     overlay shows the saved database name.
   //  2. Claimed + details_locked=false (Admin unlocked): correction
   //     form prefilled from the saved row with a calm line; one Save
-  //     relocks server-side and returns to the saved card. The strip
+  //     relocks server-side and returns to the saved card. The overlay
   //     keeps the saved name until that Save succeeds — no preview.
   //  3. Unclaimed: the form, with the preview warning only before
-  //     the first save; the strip live-previews the typed name.
+  //     the first save; the overlay live-previews the typed name.
   // Phone never goes on the photo in any state.
   const correction = !!guest.claimed && !guest.details_locked && !guest.edit_locked;
   const savedLocked = !!guest.edit_locked || (!!guest.claimed && !!guest.details_locked);
@@ -201,7 +210,7 @@ function InvitePageInner({ token }: { token: string }) {
           // name + phone are the ones they just submitted. A
           // concurrent-claim winner / re-locked old details mean
           // THIS submission was not saved — say so honestly; the
-          // strip/saved card above already show the stored name,
+          // overlay/saved card above already show the stored name,
           // so no preview wording anywhere.
           setMsg(storedMatchesSubmission(fresh.guest)
             ? `Saved. Dear ${String(fresh.guest.name || "").trim()} — your name is saved and on your invitation photo.`
@@ -223,7 +232,7 @@ function InvitePageInner({ token }: { token: string }) {
         // Honest failure INSIDE the form, where the guest is looking;
         // keep the form and typed values for retry. The preview
         // sentence belongs only to an unclaimed guest before their
-        // first save — a correction guest's strip still shows their
+        // first save — a correction guest's overlay still shows their
         // saved name, so say that instead, never "preview".
         setFormMsg(guest.claimed
           ? `${line} Your saved name is still on your invitation above.`
@@ -234,7 +243,7 @@ function InvitePageInner({ token }: { token: string }) {
       // Proof path: success only after a FRESH GET returns the
       // submitted name + phone stored and locked in the database —
       // never from the typed preview, and never from a locked row
-      // holding different details. The strip then shows exactly
+      // holding different details. The overlay then shows exactly
       // what refresh/Admin/door will read.
       loadSeq.current++; // any older in-flight load must not overwrite this
       const fresh = await load();
@@ -242,7 +251,7 @@ function InvitePageInner({ token }: { token: string }) {
       if (!fresh || !fresh.guest?.claimed || !fresh.guest?.edit_locked || !storedMatchesSubmission(fresh.guest)) {
         // Locked under DIFFERENT details: this submission is not
         // the saved one — honest already-saved wording, no "Saved",
-        // no preview sentence (the strip shows the stored name).
+        // no preview sentence (the overlay shows the stored name).
         // Claimed but still unlocked / no fresh row is not proof.
         if (fresh?.guest?.edit_locked && storedName && !storedMatchesSubmission(fresh.guest)) {
           setFormMsg("");
@@ -287,10 +296,14 @@ function InvitePageInner({ token }: { token: string }) {
     } finally { setRequesting(false); }
   }
 
-  /** Composite invitation photo: the one main photo + bottom strip
-      with name + both private scans. Guest photo/phone are NEVER
-      drawn into it — name only. */
+  /** Composite invitation photo (§14.5): the one main photo with
+      name + both private scans over its bottom. Guest photo/phone
+      are NEVER drawn into it — name only. */
   function photoOpts(onMainPhotoError?: () => void) {
+    // The file carries the SAVED database name only (placeholder
+    // while blank) — never the typed-but-unsaved preview — so the
+    // guest's download/WhatsApp file is identical to Admin's (§14.5).
+    const savedName = String(guest.name || "").trim();
     return {
       onMainPhotoError,
       mainPhotoUrl: mainInvitationPhoto(wedding),
@@ -298,11 +311,11 @@ function InvitePageInner({ token }: { token: string }) {
       brideName: wedding.bride_name,
       startsAt: wedding.starts_at,
       venue: wedding.venue,
-      dearName,
+      dearName: savedName ? `Dear ${savedName}` : "Dear your name, you're invited",
       doorQr,
       payQr,
       paymentOpen: wedding.payment_open,
-      filename: `invitation-${(displayName || "blank").trim().replace(/\s+/g, "-")}-${wedding.groom_name}-${wedding.bride_name}.png`,
+      filename: `invitation-${(savedName || "blank").replace(/\s+/g, "-")}-${wedding.groom_name}-${wedding.bride_name}.png`,
     };
   }
 
@@ -354,20 +367,25 @@ function InvitePageInner({ token }: { token: string }) {
         {msg && <p className="admin-msg" role="status">{msg}</p>}
       </section>
 
-      {/* One main photo + bottom strip (spec §13.3) */}
+      {/* The 9:16 photo is the whole invitation (§14): Dear-name,
+          date · venue and both private scans over its bottom. */}
       <div className="card invite-card">
-        <MainInvitationPhoto wedding={wedding} variant="guest" />
-        <div className="strip">
-          <div className="dear">{dearName}</div>
-          <div className="strip-date-venue">{invitationDateVenueLine(wedding.starts_at, wedding.venue)}</div>
-          <div className="qr-row">
-            <figure>{doorQr ? <img loading="lazy" decoding="async" className="qr" src={doorQr} alt="Door pass scan" /> : <span className="qr-placeholder" aria-hidden="true" />}<figcaption>1 · Door pass</figcaption></figure>
-            <figure>{payQr ? <img loading="lazy" decoding="async" className="qr" src={payQr} alt="Get paid scan" /> : <span className="qr-placeholder" aria-hidden="true" />}
-              <figcaption>2 · Get paid{wedding.payment_open ? "" : " · Secure"}</figcaption></figure>
-          </div>
-          <p className="strip-code">Code: {guest.code}</p>
-        </div>
+        <MainInvitationPhoto
+          wedding={wedding}
+          variant="guest"
+          overlay={
+            <InvitationOverlay
+              dearName={dearName}
+              dateVenue={invitationDateVenueLine(wedding.starts_at, wedding.venue)}
+              scans={[
+                { src: doorQr || null, label: "1 · Door pass", alt: "Door pass scan" },
+                { src: payQr || null, label: `2 · Get paid${wedding.payment_open ? "" : " · Secure"}`, alt: "Get paid scan" },
+              ]}
+            />
+          }
+        />
       </div>
+      <p className="invite-code">Code: {guest.code}</p>
 
       <p className="center">
         <button className="btn" onClick={sharePhoto} disabled={sharing}>

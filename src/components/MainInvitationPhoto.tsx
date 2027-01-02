@@ -1,14 +1,17 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   mainInvitationPhoto, fmtDateSafe, type WeddingLike,
 } from "@/lib/wedding-shared";
 
 /**
- * The one main invitation photo (spec §13.2–§13.4): a single 9:16
- * full-bleed frame, cover + centre crop, nothing drawn over it.
- * No photo, or the photo fails to load -> the fallback panel (couple
- * names, date, venue on one calm background) in the same frame.
+ * The one main invitation photo (spec §13.2, §14): a single 9:16
+ * full-bleed frame, cover + centre crop. The invitation is this
+ * photo only — the guest's Dear-name, date · venue and two private
+ * scans sit over its bottom via the §14 overlay (soft transparent
+ * gradient, no solid block under the photo). No photo, or the photo
+ * fails to load -> the fallback panel (couple names centred in the
+ * upper 55%, date, venue) in the same frame, overlay unchanged.
  * Guest photo/phone never appear here — this is the wedding's photo.
  * Used by the guest card, every Admin thumbnail, and the Admin
  * main-photo preview, so all three show the identical crop.
@@ -16,9 +19,11 @@ import {
 export default function MainInvitationPhoto({
   wedding,
   variant = "guest",
+  overlay,
 }: {
   wedding: WeddingLike;
   variant?: "guest" | "thumb" | "preview";
+  overlay?: ReactNode;
 }) {
   const src = mainInvitationPhoto(wedding);
   // Remember WHICH url failed, so changing the main photo retries.
@@ -41,10 +46,18 @@ export default function MainInvitationPhoto({
         />
       ) : (
         <div className="invite-fallback">
-          <h2>{groom} &amp; {bride}</h2>
-          <p>{fmtDateSafe(wedding.starts_at)}</p>
-          {venue && <p>{venue}</p>}
+          <div className="invite-fallback-names">
+            <h2>{groom} &amp; {bride}</h2>
+            <p>{fmtDateSafe(wedding.starts_at)}</p>
+            {venue && <p>{venue}</p>}
+          </div>
         </div>
+      )}
+      {overlay && (
+        <>
+          <div className="invite-overlay-shade" aria-hidden="true" />
+          {overlay}
+        </>
       )}
     </div>
   );

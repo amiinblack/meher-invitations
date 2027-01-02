@@ -121,7 +121,7 @@ export default function Home() {
             <p className="lede">
               Maroon, Ivory Gold, Blush Rose or Midnight — see each design big and clear, in its
               true colours. Choose one, or bring your own design photo: we add each guest&apos;s
-              name and the two scans.
+              name and the two scans over the bottom of the photo.
             </p>
           </div>
 

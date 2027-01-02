@@ -5,8 +5,9 @@ import { useAuth } from "@/components/AuthProvider";
 import GateCard, { GateCardSkeleton } from "@/components/GateCard";
 import { SITE_NAME, inviteUrl } from "@/lib/brand";
 import { downloadInvitationPhoto, shareInvitationPhoto, MAIN_PHOTO_ERROR_LINE } from "@/lib/invitation-photo";
-import { dedupeWeddings, mainInvitationPhoto, fmtDateSafe, safeTime, mogadishuInputValue, mogadishuInputToIso } from "@/lib/wedding-shared";
+import { dedupeWeddings, mainInvitationPhoto, fmtDateSafe, safeTime, mogadishuInputValue, mogadishuInputToIso, invitationDateVenueLine } from "@/lib/wedding-shared";
 import MainInvitationPhoto from "@/components/MainInvitationPhoto";
+import InvitationOverlay from "@/components/InvitationOverlay";
 import { readJson } from "@/lib/http";
 import { ModalShell } from "@/components/Modal";
 
@@ -855,24 +856,28 @@ export default function AdminPage() {
               return (
                 <div key={g.id} className={`guest-row invitation-row row-enter${deletingIds[g.id] ? " row-leaving" : ""}${newInvites.some((n: any) => n.id === g.id) ? " row-new" : ""}`} style={{ animationDelay: `${Math.min(gi, 8) * 45}ms` }}>
                   <div className="invite-thumb" aria-label={`Invitation photo for ${g.name || "blank invitation"}`}>
-                    <MainInvitationPhoto wedding={w} variant="thumb" />
-                    <div className="invite-thumb-strip">
-                      <div className="invite-thumb-dear">{dearName}</div>
-                      <div className="invite-thumb-scans">
-                        <figure>
-                          {scans?.door
-                            ? <button type="button" className="scan-btn" aria-label={`See Door scan big for ${g.name || "blank invitation"}`} onClick={() => setEnlargedQr({ src: scans.door, label: "1 · Door pass", name: g.name || "Blank invitation" })}><img loading="lazy" decoding="async" src={scans.door} alt="" /></button>
-                            : <span className="invite-thumb-scan-loading">…</span>}
-                          <figcaption>1 · Door</figcaption>
-                        </figure>
-                        <figure>
-                          {scans?.pay
-                            ? <button type="button" className="scan-btn" aria-label={`See Get paid scan big for ${g.name || "blank invitation"}`} onClick={() => setEnlargedQr({ src: scans.pay, label: "2 · Get paid", name: g.name || "Blank invitation" })}><img loading="lazy" decoding="async" src={scans.pay} alt="" /></button>
-                            : <span className="invite-thumb-scan-loading">…</span>}
-                          <figcaption>2 · Get paid</figcaption>
-                        </figure>
-                      </div>
-                    </div>
+                    <MainInvitationPhoto
+                      wedding={w}
+                      variant="thumb"
+                      overlay={
+                        <InvitationOverlay
+                          dearName={dearName}
+                          dateVenue={invitationDateVenueLine(w.starts_at, w.venue)}
+                          scans={[
+                            {
+                              src: scans?.door || null, label: "1 · Door",
+                              ariaLabel: `See Door scan big for ${g.name || "blank invitation"}`,
+                              onClick: scans?.door ? () => setEnlargedQr({ src: scans.door, label: "1 · Door pass", name: g.name || "Blank invitation" }) : undefined,
+                            },
+                            {
+                              src: scans?.pay || null, label: "2 · Get paid",
+                              ariaLabel: `See Get paid scan big for ${g.name || "blank invitation"}`,
+                              onClick: scans?.pay ? () => setEnlargedQr({ src: scans.pay, label: "2 · Get paid", name: g.name || "Blank invitation" }) : undefined,
+                            },
+                          ]}
+                        />
+                      }
+                    />
                   </div>
                   <div className="invitation-row-main">
                   <div>
@@ -949,10 +954,23 @@ export default function AdminPage() {
             <p className="muted">
               One photo for every invitation for {w.groom_name} &amp; {w.bride_name} — the groom
               and bride photo, or your design photo. It is the only photo on the invitation,
-              above each guest&apos;s name and two scans.
+              with each guest&apos;s name and two scans over its bottom.
             </p>
             <div className="main-photo-preview">
-              <MainInvitationPhoto wedding={w} variant="preview" />
+              <MainInvitationPhoto
+                wedding={w}
+                variant="preview"
+                overlay={
+                  <InvitationOverlay
+                    dearName="Dear your name, you're invited"
+                    dateVenue={invitationDateVenueLine(w.starts_at, w.venue)}
+                    scans={[
+                      { blank: true, label: "1 · Door pass" },
+                      { blank: true, label: `2 · Get paid${w.payment_open ? "" : " · Secure"}` },
+                    ]}
+                  />
+                }
+              />
             </div>
             {mainInvitationPhoto(w) ? (
               <p className="muted center">This photo is on every invitation for this wedding now.</p>
@@ -973,8 +991,9 @@ export default function AdminPage() {
                        disabled={busy["upload-main-photo"]}
                        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) uploadMainPhoto(f); }} />
                 <p className="muted" style={{ fontSize: "0.85rem", margin: "0 0 6px" }}>
-                  Portrait photo works best. Keep the groom and bride in the centre — the
-                  invitation frame is tall and the edges may be trimmed. JPG, PNG or WebP.
+                  Portrait photo works best. Keep the groom and bride in the upper half —
+                  each guest&apos;s name and two scans sit over the bottom of the photo, and
+                  the edges may be trimmed. JPG, PNG or WebP.
                 </p>
                 {busy["upload-main-photo"] && <p className="muted" role="status">Uploading photo…</p>}
               </>
